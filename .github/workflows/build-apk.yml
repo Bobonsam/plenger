@@ -1,0 +1,133 @@
+name: Build APK
+
+# Build APK debug Plenger → GitHub Release v1.0.0.
+# Jalan tiap push ke main + bisa dipicu manual (workflow_dispatch).
+# Tanpa secret apa pun di v1 (tanpa Firebase).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle (fallback kalau gradle wrapper tidak ada)
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Install Android platform 35 + build-tools
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDK" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Salin file web ke www/
+        run: npm run sync:web
+
+      - name: Buat proyek Android (kalau belum ada)
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Instal rsvg-convert (untuk rasterisasi ikon SVG)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
+
+      - name: Generate launcher icon + ikon notifikasi dari SVG
+        run: |
+          set -e
+          # Launcher icon: logo AP ungu di atas hitam (full-bleed) → mipmap.
+          for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
+            d="${spec%%:*}"; s="${spec##*:}"
+            mkdir -p "android/app/src/main/res/mipmap-$d"
+            rsvg-convert -w "$s" -h "$s" assets/icon.svg -o "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+            cp "android/app/src/main/res/mipmap-$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher_round.png"
+          done
+          # Adaptive icon: foreground AP transparan + background hitam.
+          for spec in "mdpi:108" "hdpi:162" "xhdpi:216" "xxhdpi:324" "xxxhdpi:432"; do
+            d="${spec%%:*}"; s="${spec##*:}"
+            rsvg-convert -w "$s" -h "$s" assets/icon-foreground.svg -o "android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png"
+          done
+          mkdir -p android/app/src/main/res/values
+          cat > android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#000000</color>
+          </resources>
+          XML
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          XML
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          XML
+          # Ikon kecil notifikasi: AP putih transparan → drawable.
+          for spec in "mdpi:24" "hdpi:36" "xhdpi:48" "xxhdpi:72" "xxxhdpi:96"; do
+            d="${spec%%:*}"; s="${spec##*:}"
+            mkdir -p "android/app/src/main/res/drawable-$d"
+            rsvg-convert -w "$s" -h "$s" assets/notification-icon.svg -o "android/app/src/main/res/drawable-$d/ic_notification.png"
+          done
+
+      - name: Sinkronisasi Capacitor
+        run: npx cap sync android
+
+      - name: Build APK debug
+        run: |
+          cd android
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle :app:assembleDebug --stacktrace
+          fi
+
+      - name: Cek APK hasil build
+        run: |
+          ls -la android/app/build/outputs/apk/debug/app-debug.apk
+          file android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Release APK v1.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Plenger v1.0.0 (APK)
+          body: |
+            Plenger v1.0.0 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
+            Alarm v1 dicek saat aplikasi dibuka + tiap 60 detik saat aplikasi terbuka.
+            Push background (FCM) menyusul di fase 2 — lihat FCM-SETUP.md.
+            Bukan saran keuangan.
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          make_latest: true
