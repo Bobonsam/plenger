@@ -138,6 +138,7 @@
     formTarget: '',
     formNote: '',
     alarms: [],
+    monitorStatus: null,
   };
 
   function loadCurrency() {
@@ -161,9 +162,9 @@
     syncNativeAlarms();
   }
 
-  /* ===== Pantauan latar belakang (foreground service, tanpa Blaze) =====
+  /* ===== Pantauan latar belakang (exact alarm, tanpa Blaze) =====
    * JS menyalin alarm ke @capacitor/preferences (SharedPreferences
-   * "CapacitorStorage", key di bawah) supaya service native bisa membacanya
+   * "CapacitorStorage", key di bawah) supaya receiver native bisa membacanya
    * saat aplikasi tidak dibuka. Service menandai alarm yang kena sebagai
    * triggered di salinan itu; JS membacanya kembali saat boot/resume agar
    * banner/list konsisten dan alarm tidak bunyi berulang. */
@@ -176,7 +177,7 @@
     } catch (e) { return null; }
   }
 
-  /** Salin alarm ke native + nyalakan/matikan service sesuai alarm aktif. */
+  /** Salin alarm ke native + jadwalkan/batalkan rantai exact alarm. */
   function syncNativeAlarms() {
     var prefs = capacitorPlugin('Preferences');
     if (!prefs || typeof prefs.set !== 'function') return;
@@ -191,8 +192,38 @@
     var hasActive = state.alarms.some(function (a) { return a.status === 'active'; });
     try {
       var result = hasActive ? monitor.start() : monitor.stop();
-      if (result && typeof result.catch === 'function') result.catch(function () { /* abaikan */ });
+      if (result && typeof result.then === 'function') {
+        result.then(function (status) {
+          if (status && typeof status === 'object') {
+            var before = JSON.stringify(state.monitorStatus);
+            state.monitorStatus = status;
+            if (JSON.stringify(status) !== before) render();
+          }
+        }).catch(function () { /* abaikan */ });
+      }
     } catch (e) { /* abaikan */ }
+  }
+
+  function monitorChecklistHtml() {
+    var status = state.monitorStatus;
+    var hasActive = state.alarms.some(function (a) { return a.status === 'active'; });
+    if (!hasActive || !status) return '';
+    var items = [];
+    if (status.exactAlarmAllowed === false) {
+      items.push('<li><span>Izinkan <strong>Alarm &amp; pengingat</strong> agar cek harga benar-benar sekitar 45 detik. Tanpa izin ini cek tetap jalan, tapi bisa tertunda.</span>' +
+        '<button type="button" class="btn-secondary" data-action="open-exact-settings">Buka pengaturan</button></li>');
+    }
+    if (status.notificationsAllowed === false) {
+      items.push('<li><span>Izinkan <strong>notifikasi</strong> Plenger agar alarm yang kena bisa muncul.</span>' +
+        '<button type="button" class="btn-secondary" data-action="open-app-settings">Buka pengaturan</button></li>');
+    }
+    if (status.batteryOptimizationIgnored === false) {
+      items.push('<li><span>Di Xiaomi, atur baterai Plenger ke <strong>tanpa batas</strong> dan izinkan autostart bila alarm telat bunyi.</span>' +
+        '<button type="button" class="btn-secondary" data-action="open-battery-settings">Pengaturan baterai</button></li>');
+    }
+    if (items.length === 0) return '';
+    return '<div class="monitor-checklist" role="note"><p class="monitor-checklist-title">Biar alarm background tepat waktu</p><ul>' +
+      items.join('') + '</ul></div>';
   }
 
   /** Baca kembali status triggered dari salinan native (boot/resume). */
@@ -892,6 +923,7 @@
     return '<section class="hero" aria-label="Harga Bitcoin">' +
       '<div class="hero-top">' +
         '<div style="min-width:0">' +
+          '<p class="hero-eyebrow">Pasar hari ini</p>' +
           '<p class="hero-label">' + assetIconHtml('bitcoin', 'Bitcoin', 'BTC', 36) + 'Bitcoin · BTC</p>' +
           '<p class="hero-price ' + priceCls + '">' + esc(price) + '</p>' +
           '<div class="hero-pill-row">' + changePillHtml(btc ? btc.change24h : null) +
@@ -1035,12 +1067,13 @@
       if (a.status === b.status) return 0;
       return a.status === 'triggered' ? -1 : 1;
     });
-    var html = '<h2 class="section-title alarm-title">Alarm harga</h2>' +
+    var html = '<div class="section-head alarm-head"><h2 class="section-title alarm-title">Alarm harga</h2><span class="category-pill">Notifikasi</span></div>' +
       '<p class="alarm-desc">Pasang target harga dalam USD/Rupiah — ikut tombol mata uang di atas. ' +
       'Khusus kurs USD/IDR, targetnya Rupiah per $1 (contoh: 19000). ' +
-      'Selama ada alarm aktif, pantauan latar belakang jalan terus (cek tiap 45 detik) dan ' +
-      'notifikasi kecil “Plenger memantau harga” tampil — alarm tetap bunyi walau aplikasi tidak dibuka. ' +
-      'Kalau kena, muncul banner di sini dan notifikasi di layar kunci.</p>';
+      'Selama ada alarm aktif, harga dicek sekitar tiap 45 detik di latar belakang ' +
+      'tanpa notifikasi pantauan persisten — notifikasi hanya muncul saat target kena. ' +
+      'Kalau kena, muncul banner di sini dan notifikasi di layar kunci.</p>' +
+      monitorChecklistHtml();
     if (sorted.length === 0) {
       html += '<p class="alarm-empty">Belum ada alarm. Contoh: kasih tahu aku kalau BTC naik menyentuh ' + esc(money(50000)) + '.</p>';
     } else {
@@ -1132,9 +1165,9 @@
       }
     } else {
       html += fxCardHtml();
-      html += '<h2 class="section-title">Kripto</h2><ul class="asset-list">' +
+      html += '<div class="section-head"><h2 class="section-title">Kripto</h2><span class="category-pill">6 aset</span></div><ul class="asset-list">' +
         crypto.map(function (a, i) { return assetRowHtml(a, i); }).join('') + '</ul>';
-      html += '<h2 class="section-title">Logam mulia</h2><ul class="asset-list">' +
+      html += '<div class="section-head"><h2 class="section-title">Logam mulia</h2><span class="category-pill">Spot</span></div><ul class="asset-list">' +
         metals.map(function (a, i) { return assetRowHtml(a, crypto.length + i); }).join('') + '</ul>';
     }
     html += alarmSectionHtml();
@@ -1179,6 +1212,16 @@
     } else if (action === 'set-condition') {
       state.formCondition = el.getAttribute('data-value');
       render();
+    } else if (action === 'open-exact-settings' || action === 'open-battery-settings' || action === 'open-app-settings') {
+      var monitor = capacitorPlugin('PlengerMonitor');
+      var method = action === 'open-exact-settings' ? 'openExactAlarmSettings'
+        : action === 'open-battery-settings' ? 'openBatterySettings' : 'openAppSettings';
+      if (monitor && typeof monitor[method] === 'function') {
+        try {
+          var opened = monitor[method]();
+          if (opened && typeof opened.catch === 'function') opened.catch(function () { /* abaikan */ });
+        } catch (e) { /* abaikan */ }
+      }
     } else if (action === 'cancel-edit') {
       state.editingId = null;
       state.formTarget = '';
