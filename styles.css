@@ -772,6 +772,15 @@ body {
 .asset-price { font-size: 16px; font-weight: 900; letter-spacing: -0.02em; }
 .asset-change { font-size: 13px; font-weight: 800; margin-top: 2px; }
 .asset-detail { border-top: 1px solid rgba(255,255,255,0.07); padding: 14px 16px 16px; }
+.detail-price { margin: 2px 0 0; font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; }
+.detail-price.usd { font-size: clamp(34px, 10vw, 46px); }
+.detail-price.idr { font-size: clamp(26px, 7.6vw, 36px); }
+.detail-pill-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.detail-pill-row .hint { color: #a79fc0; font-size: 13px; }
+.detail-chart { margin-top: 16px; }
+.detail-chart-caption { margin: 6px 0 0; color: var(--dim); font-size: 12px; }
+.detail-note { margin: 14px 0 0; color: var(--dim); font-size: 14px; line-height: 1.55; }
+.asset-detail .stats-grid { margin-top: 14px; }
 .asset-icon {
   border: 1px solid rgba(255,255,255,0.12);
   box-shadow: 0 8px 20px rgba(0,0,0,0.30);

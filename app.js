@@ -434,32 +434,91 @@
     });
   }
 
+  /** GET JSON lewat HTTP native Capacitor (bebas CORS WebView).
+   *  Yahoo Finance tidak mengirim header CORS, jadi fetch biasa dari
+   *  WebView Android selalu gagal — jalur native ini yang membuatnya jalan.
+   *  Di browser biasa plugin tidak ada: kembalikan null, pemanggil fallback fetch. */
+  function nativeHttpGetJson(url, headers) {
+    var plugin = capacitorPlugin('CapacitorHttp');
+    if (!plugin || typeof plugin.get !== 'function') return null;
+    return plugin.get({ url: url, headers: headers || {}, connectTimeout: 15000, readTimeout: 15000 })
+      .then(function (res) {
+        if (!res || typeof res.status !== 'number' || res.status < 200 || res.status >= 300) {
+          throw new Error('HTTP ' + (res && res.status) + ' dari ' + url);
+        }
+        var data = res.data;
+        if (typeof data === 'string') data = JSON.parse(data);
+        return data;
+      });
+  }
+
   function parseYahoo(raw) {
     var result = raw && raw.chart && Array.isArray(raw.chart.result) ? raw.chart.result[0] : null;
     if (!result) throw new Error('Respons Yahoo Finance kosong.');
     var meta = result.meta || {};
     var quote = result.indicators && Array.isArray(result.indicators.quote) ? result.indicators.quote[0] : null;
-    var closes = quote && Array.isArray(quote.close)
-      ? quote.close.filter(function (c) { return typeof c === 'number' && Number.isFinite(c); })
-      : [];
-    if (closes.length < 2) throw new Error('Riwayat Yahoo Finance terlalu pendek.');
-    var prevClose = typeof meta.chartPreviousClose === 'number' ? meta.chartPreviousClose : null;
-    var last = closes[closes.length - 1];
-    var first = closes[0];
+    var stamps = Array.isArray(result.timestamp) ? result.timestamp : [];
+    var points = [];
+    stamps.forEach(function (t, i) {
+      var close = quote && Array.isArray(quote.close) ? quote.close[i] : null;
+      if (typeof t !== 'number' || typeof close !== 'number' || !Number.isFinite(close) || close <= 0) return;
+      var high = quote && Array.isArray(quote.high) ? quote.high[i] : null;
+      var low = quote && Array.isArray(quote.low) ? quote.low[i] : null;
+      points.push({
+        t: t, close: close,
+        high: typeof high === 'number' && Number.isFinite(high) ? high : close,
+        low: typeof low === 'number' && Number.isFinite(low) ? low : close,
+      });
+    });
+    if (points.length < 2) throw new Error('Riwayat Yahoo Finance terlalu pendek.');
+    var lastPoint = points[points.length - 1];
+    var last = lastPoint.close;
+    var first = points[0].close;
+    /* Perubahan dari titik terdekat ke target waktu (toleransi pasar tutup). */
+    function changeSince(secondsAgo, toleranceSeconds) {
+      var target = lastPoint.t - secondsAgo;
+      var best = null;
+      points.forEach(function (p) {
+        if (p === lastPoint) return;
+        if (!best || Math.abs(p.t - target) < Math.abs(best.t - target)) best = p;
+      });
+      if (!best || Math.abs(best.t - target) > toleranceSeconds) return null;
+      return ((last - best.close) / best.close) * 100;
+    }
+    var dayPoints = points.filter(function (p) { return p.t >= lastPoint.t - 86400; });
+    var high24h = dayPoints.length
+      ? Math.max.apply(null, dayPoints.map(function (p) { return p.high; }))
+      : (typeof meta.regularMarketDayHigh === 'number' ? meta.regularMarketDayHigh : null);
+    var low24h = dayPoints.length
+      ? Math.min.apply(null, dayPoints.map(function (p) { return p.low; }))
+      : (typeof meta.regularMarketDayLow === 'number' ? meta.regularMarketDayLow : null);
     return {
-      closes: closes,
-      change24h: prevClose && prevClose > 0 ? ((last - prevClose) / prevClose) * 100 : null,
-      change7d: first && first > 0 ? ((last - first) / first) * 100 : null,
+      closes: points.map(function (p) { return p.close; }),
+      lastClose: last,
+      change1h: changeSince(3600, 5400),
+      change24h: changeSince(86400, 21600),
+      change7d: first > 0 ? ((last - first) / first) * 100 : null,
+      high24h: high24h,
+      low24h: low24h,
     };
   }
 
   function fetchYahoo(symbol) {
-    var path = '/v8/finance/chart/' + symbol + '?range=7d&interval=1d';
-    return fetchJson('https://query2.finance.yahoo.com' + path, { 'User-Agent': YAHOO_UA })
-      .catch(function () {
-        return fetchJson('https://query1.finance.yahoo.com' + path, { 'User-Agent': YAHOO_UA });
-      })
-      .then(parseYahoo);
+    /* 7 hari interval 60 menit: cukup untuk chart + 1 jam/24 jam/7 hari
+       + tertinggi/terendah 24 jam dalam satu respons. */
+    var path = '/v8/finance/chart/' + symbol + '?range=7d&interval=60m';
+    var headers = { 'User-Agent': YAHOO_UA, accept: 'application/json' };
+    var urls = [
+      'https://query2.finance.yahoo.com' + path,
+      'https://query1.finance.yahoo.com' + path,
+    ];
+    var attempt = function (i) {
+      if (i >= urls.length) return Promise.reject(new Error('Yahoo Finance tidak terjangkau.'));
+      var native = nativeHttpGetJson(urls[i], headers);
+      var request = native || fetchJson(urls[i], { 'User-Agent': YAHOO_UA });
+      return request.catch(function () { return attempt(i + 1); });
+    };
+    return attempt(0).then(parseYahoo);
   }
 
   /** Logam mulia: harga spot dari gold-api; perubahan + sparkline dari Yahoo Finance.
@@ -481,13 +540,18 @@
             asOf = new Date(spot.updatedAt).toISOString();
           }
           return fetchYahoo(spec.yahoo).then(function (yh) {
+            /* Seri Yahoo = futures (GC=F/SI=F), harganya beda tipis dari spot.
+               Skalakan chart + tertinggi/terendah ke level spot gold-api supaya
+               konsisten dengan harga tampil; persen perubahan tidak berubah. */
+            var scale = yh.lastClose > 0 ? price / yh.lastClose : 1;
             return {
               id: spec.def.id, symbol: spec.def.symbol, name: spec.def.name, kind: 'metal',
               priceUsd: price,
               priceIdr: usdIdr ? price * usdIdr : null,
-              change1h: null, change24h: yh.change24h, change7d: yh.change7d,
-              high24h: null, low24h: null,
-              sparkline: downsample(yh.closes),
+              change1h: yh.change1h, change24h: yh.change24h, change7d: yh.change7d,
+              high24h: yh.high24h !== null ? yh.high24h * scale : null,
+              low24h: yh.low24h !== null ? yh.low24h * scale : null,
+              sparkline: downsample(yh.closes.map(function (c) { return c * scale; })),
               sparklineDates: [], asOf: asOf, image: null,
             };
           }).catch(function () {
@@ -1035,13 +1099,24 @@
         ['1 jam', asset.change1h],
         ['24 jam', asset.change24h],
         ['7 hari', asset.change7d],
-      ];
+      ].filter(function (c) { return c[1] !== null && c[1] !== undefined; });
+      var priceCls = state.currency === 'idr' ? 'idr' : 'usd';
       html += '<div class="asset-detail">' +
-        '<div class="detail-spark-mobile">' + sparklineSvg(asset.sparkline, up, 48) + '</div>' +
-        '<dl class="stats-grid">' + cells.map(function (c) {
-          return '<div><dt>' + c[0] + '</dt><dd class="' + changeClass(c[1]) + '">' + fmtPct(c[1]) + '</dd></div>';
-        }).join('') + '</dl>' +
-        '<p class="detail-highlow">Tertinggi 24 jam: <strong>' + esc(money(asset.high24h)) + '</strong> · Terendah: <strong>' + esc(money(asset.low24h)) + '</strong></p>' +
+        '<p class="detail-price ' + priceCls + '">' + esc(fmtPrice(asset, state.currency)) + '</p>' +
+        '<div class="detail-pill-row">' + changePillHtml(asset.change24h) +
+          '<span class="hint">24 jam terakhir' + (asset.kind === 'metal' ? ' · per troy ons' : '') + '</span></div>' +
+        (asset.sparkline && asset.sparkline.length >= 2
+          ? '<div class="detail-chart">' + sparklineSvg(asset.sparkline, up, 88, 2.5) + '</div>' +
+            '<p class="detail-chart-caption">Grafik 7 hari</p>'
+          : '<p class="detail-note">Grafiknya belum tersedia, harga di atas tetap harga terakhir ya.</p>') +
+        (cells.length
+          ? '<dl class="stats-grid">' + cells.map(function (c) {
+              return '<div><dt>' + c[0] + '</dt><dd class="' + changeClass(c[1]) + '">' + fmtPct(c[1]) + '</dd></div>';
+            }).join('') + '</dl>'
+          : '<p class="detail-note">Statistik perubahan belum tersedia.</p>') +
+        (asset.high24h !== null && asset.low24h !== null
+          ? '<p class="detail-highlow">Tertinggi 24 jam: <strong>' + esc(money(asset.high24h)) + '</strong> · Terendah: <strong>' + esc(money(asset.low24h)) + '</strong></p>'
+          : '') +
         '<p class="detail-asof">Data per ' + esc(fmtTime(asset.asOf)) + (asset.kind === 'metal' ? ' · harga spot per troy ons' : '') + '</p>' +
         '<button type="button" class="btn-alarm" data-action="alarm-for" data-id="' + esc(asset.id) + '">Pasang alarm ' + esc(asset.symbol) + '</button>' +
       '</div>';
