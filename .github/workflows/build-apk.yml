@@ -15,8 +15,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    
-    steps:
+        steps:
       - name: Checkout
         uses: actions/checkout@v4
 
