@@ -133,6 +133,44 @@ public final class PriceAlarmChecker {
         }
     }
 
+    private void notifyStepAlarm(JSONObject alarm, double level, double price,
+                                   String direction, int crossedCount) {
+        try {
+            String assetId = alarm.optString("assetId", "");
+            String symbol = alarm.optString("symbol", assetId);
+            double step = alarm.optDouble("stepUsd", Double.NaN);
+            String note = alarm.isNull("note") ? "" : alarm.optString("note", "");
+            String title = "🔔 " + symbol
+                + ("up".equals(direction) ? " naik melewati " : " turun melewati ")
+                + alarmMoney(assetId, level);
+            String body = "Harga sekarang " + alarmMoney(assetId, price)
+                + " · langkah " + alarmMoney(assetId, step)
+                + (crossedCount > 1 ? " · melewati " + crossedCount + " level sekaligus" : "")
+                + (note.isEmpty() ? "" : " — " + note);
+            long id = alarm.optLong("id", 1);
+            int notificationId = (int) (id % 2147483647L);
+            if (notificationId == 0) notificationId = 1;
+            Notification notification = new NotificationCompat.Builder(context, ALARM_CHANNEL)
+                .setSmallIcon(smallIconRes())
+                .setColor(ACCENT)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setDefaults(NotificationCompat.DEFAULT_SOUND | NotificationCompat.DEFAULT_VIBRATE)
+                .setAutoCancel(true)
+                .setContentIntent(openAppIntent())
+                .build();
+            NotificationManager nm =
+                (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(notificationId, notification);
+        } catch (Exception e) {
+            // Notifikasi gagal tidak boleh menjatuhkan receiver.
+        }
+    }
+
     /* ================= Alarm dari SharedPreferences ================= */
 
     private JSONArray readAlarms() {
@@ -203,9 +241,19 @@ public final class PriceAlarmChecker {
         for (JSONObject alarm : active) {
             String assetId = alarm.optString("assetId", "");
             Double price = prices.get(assetId);
+            if (price == null || Double.isNaN(price) || price <= 0) {
+                anyActiveLeft = true;
+                continue;
+            }
+            if ("step".equals(alarm.optString("mode"))) {
+                // Alarm langkah tetap aktif sesudah notifikasi; state
+                // bucket/level terakhir persisten di SharedPreferences.
+                anyActiveLeft = true;
+                if (stepAlarmTransition(alarm, price)) changed = true;
+                continue;
+            }
             double target = alarm.optDouble("targetUsd", Double.NaN);
-            if (price == null || Double.isNaN(price) || price <= 0
-                    || Double.isNaN(target) || target <= 0) {
+            if (Double.isNaN(target) || target <= 0) {
                 anyActiveLeft = true;
                 continue;
             }
@@ -224,6 +272,80 @@ public final class PriceAlarmChecker {
         }
         if (changed) writeAlarms(alarms);
         return anyActiveLeft;
+    }
+
+    /**
+     * Mirror stepAlarmTransition di app.js. Level = kelipatan langkah.
+     * Return true bila state persisten berubah. Satu notifikasi ringkas
+     * untuk lompatan beberapa level; level sama tidak diulang selama
+     * osilasi dalam setengah langkah dari level terakhir.
+     */
+    private boolean stepAlarmTransition(JSONObject alarm, double price) throws Exception {
+        double step = alarm.optDouble("stepUsd", Double.NaN);
+        if (Double.isNaN(step) || step <= 0) return false;
+        long now = System.currentTimeMillis();
+        long bucket = (long) Math.floor(price / step + 1e-9);
+        if (alarm.isNull("lastPrice") || Double.isNaN(alarm.optDouble("lastPrice", Double.NaN))) {
+            alarm.put("lastPrice", price);
+            alarm.put("lastBucket", bucket);
+            alarm.put("stateUpdatedAt", now);
+            return true;
+        }
+        boolean changed = false;
+        double lastNotified = alarm.isNull("lastNotifiedLevel")
+            ? Double.NaN : alarm.optDouble("lastNotifiedLevel", Double.NaN);
+        if (!Double.isNaN(lastNotified) && Math.abs(price - lastNotified) >= step * 0.5) {
+            alarm.put("lastNotifiedLevel", JSONObject.NULL);
+            alarm.put("lastNotifiedDirection", JSONObject.NULL);
+            lastNotified = Double.NaN;
+            changed = true;
+        }
+        double prev = alarm.optDouble("lastPrice");
+        String direction = alarm.optString("direction", "up");
+        String eventDirection = null;
+        double eventLevel = Double.NaN;
+        int crossedCount = 0;
+        if (price > prev) {
+            double firstUp = (Math.floor(prev / step + 1e-9) + 1) * step;
+            if (price >= firstUp) {
+                double levelUp = Math.floor(price / step + 1e-9) * step;
+                if (("up".equals(direction) || "both".equals(direction))
+                        && levelUp != lastNotified) {
+                    eventDirection = "up";
+                    eventLevel = levelUp;
+                    crossedCount = Math.max(1,
+                        (int) Math.round((levelUp - firstUp) / step) + 1);
+                }
+            }
+        } else if (price < prev) {
+            double firstDown = (Math.ceil(prev / step - 1e-9) - 1) * step;
+            if (firstDown > 0 && price <= firstDown) {
+                double levelDown = Math.ceil(price / step - 1e-9) * step;
+                if (("down".equals(direction) || "both".equals(direction))
+                        && levelDown != lastNotified) {
+                    eventDirection = "down";
+                    eventLevel = levelDown;
+                    crossedCount = Math.max(1,
+                        (int) Math.round((firstDown - levelDown) / step) + 1);
+                }
+            }
+        }
+        if (alarm.isNull("lastBucket") || alarm.optLong("lastBucket", Long.MIN_VALUE) != bucket) {
+            changed = true;
+        }
+        alarm.put("lastPrice", price);
+        alarm.put("lastBucket", bucket);
+        if (eventDirection != null) {
+            alarm.put("lastNotifiedLevel", eventLevel);
+            alarm.put("lastNotifiedDirection", eventDirection);
+            alarm.put("lastStepAt", isoNow());
+            alarm.put("lastStepPrice", price);
+            alarm.put("lastStepLevel", eventLevel);
+            changed = true;
+            notifyStepAlarm(alarm, eventLevel, price, eventDirection, crossedCount);
+        }
+        if (changed) alarm.put("stateUpdatedAt", now);
+        return changed;
     }
 
     private boolean isCrypto(String assetId) {
@@ -283,7 +405,7 @@ public final class PriceAlarmChecker {
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(15000);
         conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("User-Agent", "Plenger/1.1.1 Android");
+        conn.setRequestProperty("User-Agent", "Plenger/1.1.3 Android");
         try {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
