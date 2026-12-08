@@ -213,3 +213,21 @@ for (const banned of ['Pasang alarm', 'alarm-form', 'submitAlarm']) {
 }
 
 console.log('test-alat-kalkulator: semua skenario lolos');
+
+// ===== Logo aset asli + bendera AS/Indonesia (v1.2.3) =====
+for (const needle of [
+  "bitcoin: '<circle cx=\"24\" cy=\"24\" r=\"24\" fill=\"#f7931a\">",
+  'ethereum:', 'solana:', 'binancecoin:', 'hyperliquid:', 'ripple:', 'gold:', 'silver:',
+  'function usaFlagHtml', "usaFlagHtml('usa-flag-toggle')",
+  "usaFlagHtml('usa-flag-asset') + indonesiaFlagHtml('indonesia-flag-asset')",
+  "usaFlagHtml('usa-flag-calc')", "indonesiaFlagHtml('indonesia-flag-calc')",
+  "usaFlagHtml('usa-flag-label')", "indonesiaFlagHtml('indonesia-flag-label')",
+]) {
+  assert.ok(app.includes(needle), `logo/bendera hilang: ${needle}`);
+}
+for (const banned of ['fallback-sym', 'metal-bar', ">Au</span>", ">Ag</span>"]) {
+  assert.ok(!app.includes(banned), `badge teks lama masih ada: ${banned}`);
+}
+assert.ok(!app.includes("indonesiaFlagHtml('indonesia-flag-calc') + ' Dolar"),
+  'bendera Indonesia tidak boleh mendahului kata Dolar di Alat');
+console.log('test-logo-aset-bendera: semua skenario lolos');
