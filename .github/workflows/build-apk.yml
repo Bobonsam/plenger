@@ -1,8 +1,9 @@
 name: Build APK
 
-# Build APK debug Plenger → GitHub Release v1.0.0.
+# Build APK debug Plenger → GitHub Release v1.1.0.
 # Jalan tiap push ke main + bisa dipicu manual (workflow_dispatch).
-# Tanpa secret apa pun di v1 (tanpa Firebase).
+# Tanpa secret apa pun (tanpa Firebase/Blaze): alarm latar belakang
+# memakai foreground service Android biasa (notifikasi persisten kecil).
 
 on:
   push:
@@ -110,6 +111,9 @@ jobs:
       - name: Sinkronisasi Capacitor
         run: npx cap sync android
 
+      - name: Injeksi kode native pantauan alarm (foreground service)
+        run: node scripts/inject-android.mjs
+
       - name: Build APK debug
         run: |
           cd android
@@ -124,15 +128,19 @@ jobs:
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
           file android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Release APK v1.0.0
+      - name: Release APK v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Plenger v1.0.0 (APK)
+          tag_name: v1.1.0
+          name: Plenger v1.1.0 (APK)
           body: |
-            Plenger v1.0.0 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
-            Alarm v1 dicek saat aplikasi dibuka + tiap 60 detik saat aplikasi terbuka.
-            Push background (FCM) menyusul di fase 2 — lihat FCM-SETUP.md.
+            Plenger v1.1.0 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
+            Alarm sekarang bunyi juga saat aplikasi tidak dibuka: notifikasi
+            latar belakang biasa via foreground service Android (cek harga tiap
+            45 detik), tanpa Blaze/server. Selama ada alarm aktif, notifikasi
+            kecil "Plenger memantau harga" tampil terus. Xiaomi dapat mematikan
+            layanan latar belakang — izinkan autostart/baterai tanpa batas
+            untuk Plenger bila alarm tidak bunyi.
             Bukan saran keuangan.
           files: android/app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
