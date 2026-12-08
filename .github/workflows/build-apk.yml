@@ -1,9 +1,9 @@
 name: Build APK
 
-# Build APK debug Plenger → GitHub Release v1.1.0.
+# Build APK debug Plenger → GitHub Release v1.1.1.
 # Jalan tiap push ke main + bisa dipicu manual (workflow_dispatch).
 # Tanpa secret apa pun (tanpa Firebase/Blaze): alarm latar belakang
-# memakai foreground service Android biasa (notifikasi persisten kecil).
+# memakai rantai exact alarm Android, tanpa notifikasi pantauan persisten.
 
 on:
   push:
@@ -61,24 +61,53 @@ jobs:
             npx cap add android
           fi
 
-      - name: Instal rsvg-convert (untuk rasterisasi ikon SVG)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
+      - name: Instal python3-pil (untuk ikon dari logo asli)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
 
-      - name: Generate launcher icon + ikon notifikasi dari SVG
+      - name: Generate ikon dari logo Academy Plenger asli
         run: |
           set -e
-          # Launcher icon: logo AP ungu di atas hitam (full-bleed) → mipmap.
-          for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-            d="${spec%%:*}"; s="${spec##*:}"
-            mkdir -p "android/app/src/main/res/mipmap-$d"
-            rsvg-convert -w "$s" -h "$s" assets/icon.svg -o "android/app/src/main/res/mipmap-$d/ic_launcher.png"
-            cp "android/app/src/main/res/mipmap-$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher_round.png"
-          done
-          # Adaptive icon: foreground AP transparan + background hitam.
-          for spec in "mdpi:108" "hdpi:162" "xhdpi:216" "xxhdpi:324" "xxxhdpi:432"; do
-            d="${spec%%:*}"; s="${spec##*:}"
-            rsvg-convert -w "$s" -h "$s" assets/icon-foreground.svg -o "android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png"
-          done
+          python3 - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+
+          src = Image.open('assets/logo-ap-original.jpg').convert('RGB')
+          assert src.size == (1600, 1600), src.size
+          res = Path('android/app/src/main/res')
+
+          def save(img, path):
+              path.parent.mkdir(parents=True, exist_ok=True)
+              img.save(path, 'PNG')
+
+          def alpha_from_symbol(scale, white=False):
+              # Alpha diturunkan dari kecerahan simbol ungu di atas hitam:
+              # hitam jadi transparan, bentuk simbol asli tetap persis.
+              size = round(1600 * scale)
+              base = src.resize((size, size), Image.LANCZOS)
+              alpha = base.convert('L').point(lambda v: 0 if v < 18 else min(255, int((v - 18) * 3)))
+              if white:
+                  out = Image.new('RGBA', (size, size), (255, 255, 255, 0))
+              else:
+                  out = base.convert('RGBA')
+              out.putalpha(alpha)
+              canvas = Image.new('RGBA', (1600, 1600), (0, 0, 0, 0))
+              off = (1600 - size) // 2
+              canvas.alpha_composite(out, (off, off))
+              return canvas
+
+          launcher = src
+          adaptive = alpha_from_symbol(0.88)
+          notification = alpha_from_symbol(1.0, white=True)
+          for density, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
+              icon = launcher.resize((size, size), Image.LANCZOS)
+              save(icon, res / f'mipmap-{density}' / 'ic_launcher.png')
+              save(icon, res / f'mipmap-{density}' / 'ic_launcher_round.png')
+          for density, size in [('mdpi',108),('hdpi',162),('xhdpi',216),('xxhdpi',324),('xxxhdpi',432)]:
+              save(adaptive.resize((size, size), Image.LANCZOS), res / f'mipmap-{density}' / 'ic_launcher_foreground.png')
+          for density, size in [('mdpi',24),('hdpi',36),('xhdpi',48),('xxhdpi',72),('xxxhdpi',96)]:
+              save(notification.resize((size, size), Image.LANCZOS), res / f'drawable-{density}' / 'ic_notification.png')
+          print('ikon dibuat dari assets/logo-ap-original.jpg asli')
+          PY
           mkdir -p android/app/src/main/res/values
           cat > android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
           <?xml version="1.0" encoding="utf-8"?>
@@ -101,17 +130,11 @@ jobs:
               <foreground android:drawable="@mipmap/ic_launcher_foreground" />
           </adaptive-icon>
           XML
-          # Ikon kecil notifikasi: AP putih transparan → drawable.
-          for spec in "mdpi:24" "hdpi:36" "xhdpi:48" "xxhdpi:72" "xxxhdpi:96"; do
-            d="${spec%%:*}"; s="${spec##*:}"
-            mkdir -p "android/app/src/main/res/drawable-$d"
-            rsvg-convert -w "$s" -h "$s" assets/notification-icon.svg -o "android/app/src/main/res/drawable-$d/ic_notification.png"
-          done
 
       - name: Sinkronisasi Capacitor
         run: npx cap sync android
 
-      - name: Injeksi kode native pantauan alarm (foreground service)
+      - name: Injeksi kode native pantauan alarm (exact alarm)
         run: node scripts/inject-android.mjs
 
       - name: Build APK debug
@@ -128,19 +151,19 @@ jobs:
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
           file android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Release APK v1.1.0
+      - name: Release APK v1.1.1
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: Plenger v1.1.0 (APK)
+          tag_name: v1.1.1
+          name: Plenger v1.1.1 (APK)
           body: |
-            Plenger v1.1.0 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
-            Alarm sekarang bunyi juga saat aplikasi tidak dibuka: notifikasi
-            latar belakang biasa via foreground service Android (cek harga tiap
-            45 detik), tanpa Blaze/server. Selama ada alarm aktif, notifikasi
-            kecil "Plenger memantau harga" tampil terus. Xiaomi dapat mematikan
-            layanan latar belakang — izinkan autostart/baterai tanpa batas
-            untuk Plenger bila alarm tidak bunyi.
+            Plenger v1.1.1 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
+            Ikon memakai logo Academy Plenger asli, UI gelap premium baru.
+            Alarm bunyi juga saat aplikasi tidak dibuka: rantai exact alarm
+            Android cek harga sekitar tiap 45 detik, tanpa Blaze/server dan
+            tanpa notifikasi pantauan persisten — notifikasi hanya muncul
+            saat target kena. Bila diminta, izinkan Alarm & pengingat;
+            di Xiaomi izinkan autostart/baterai tanpa batas bila alarm telat.
             Bukan saran keuangan.
           files: android/app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
