@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 432" width="432" height="432">
+  <!-- Foreground adaptive icon Plenger: monogram AP ungu di atas transparan.
+       AP diletakkan di zona aman tengah (66dp dari 108dp) supaya tidak
+       terpotong mask adaptif. Background hitam berasal dari
+       ic_launcher_background (#000000). File teks (SVG); dirasterisasi di CI. -->
+  <text x="216" y="295" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="200" font-weight="900" fill="#B44DFF">AP</text>
+</svg>
