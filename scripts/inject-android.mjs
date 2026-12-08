@@ -109,17 +109,17 @@ if (!manifest.includes('PriceAlarmReceiver')) {
 }
 writeFileSync(manifestPath, manifest);
 
-/* 4. Versi aplikasi 1.1.3 (versionCode 5) di build.gradle */
+/* 4. Versi aplikasi 1.2.0 (versionCode 6) di build.gradle */
 if (existsSync(buildGradlePath)) {
   let gradle = readFileSync(buildGradlePath, 'utf8');
   const before = gradle;
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 5');
-  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.1.3"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 6');
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.2.0"');
   if (gradle !== before) {
     writeFileSync(buildGradlePath, gradle);
-    console.log('build.gradle: versionCode 5, versionName 1.1.3');
-  } else if (gradle.includes('versionName "1.1.3"')) {
-    console.log('build.gradle: versi sudah 1.1.3 (idempotent)');
+    console.log('build.gradle: versionCode 6, versionName 1.2.0');
+  } else if (gradle.includes('versionName "1.2.0"')) {
+    console.log('build.gradle: versi sudah 1.2.0 (idempotent)');
   } else {
     fail('pola versionCode/versionName tidak ditemukan di app/build.gradle');
   }
