@@ -231,3 +231,27 @@ for (const banned of ['fallback-sym', 'metal-bar', ">Au</span>", ">Ag</span>"]) 
 assert.ok(!app.includes("indonesiaFlagHtml('indonesia-flag-calc') + ' Dolar"),
   'bendera Indonesia tidak boleh mendahului kata Dolar di Alat');
 console.log('test-logo-aset-bendera: semua skenario lolos');
+
+// ===== Notifikasi ringkas + ringkasan koin 4 jam (v1.2.4) =====
+const checker = readFileSync(new URL('../native/PriceAlarmChecker.java', import.meta.url), 'utf8');
+const scheduler = readFileSync(new URL('../native/PriceAlarmScheduler.java', import.meta.url), 'utf8');
+const summaryReceiver = readFileSync(new URL('../native/CoinSummaryReceiver.java', import.meta.url), 'utf8');
+const bootReceiver = readFileSync(new URL('../native/BootReceiver.java', import.meta.url), 'utf8');
+const inject = readFileSync(new URL('./inject-android.mjs', import.meta.url), 'utf8');
+assert.ok(!app.includes('· langkah '), 'label langkah masih ada di notifikasi JS');
+assert.ok(!checker.includes('· langkah '), 'label langkah masih ada di notifikasi native');
+for (const needle of ['"ethereum", "solana", "binancecoin", "hyperliquid", "ripple"',
+  '"ETH", "SOL", "BNB", "HYPE", "XRP"', 'sendCoinSummary', 'Ringkasan harga koin']) {
+  assert.ok(checker.includes(needle), `ringkasan koin hilang: ${needle}`);
+}
+assert.ok(scheduler.includes('SUMMARY_INTERVAL_MS = 4L * 60L * 60L * 1000L'),
+  'interval ringkasan harus tepat 4 jam');
+assert.ok(scheduler.includes('ensureSummaryScheduled') && scheduler.includes('scheduleNextSummary'),
+  'rantai ringkasan tidak lengkap');
+assert.ok(summaryReceiver.includes('scheduleNextSummary') && summaryReceiver.includes('sendCoinSummary'),
+  'receiver ringkasan harus menjadwalkan putaran berikutnya + mengirim ringkasan');
+assert.ok(bootReceiver.includes('ensureSummaryScheduled'),
+  'ringkasan harus dipulihkan sesudah reboot/update');
+assert.ok(inject.includes('CoinSummaryReceiver.java') && inject.includes('.CoinSummaryReceiver'),
+  'receiver ringkasan harus disalin + didaftarkan di manifest');
+console.log('test-ringkasan-koin-4jam: semua skenario lolos');

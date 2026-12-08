@@ -27,7 +27,7 @@ if (!existsSync(mainActivityPath)) fail('MainActivity.java tidak ditemukan di ' 
 
 /* 1. Salin source Java native (plugin + exact alarm receiver/checker) */
 mkdirSync(javaDir, { recursive: true });
-for (const file of ['PlengerMonitorPlugin.java', 'PriceAlarmScheduler.java', 'PriceAlarmReceiver.java', 'PriceAlarmChecker.java', 'BootReceiver.java']) {
+for (const file of ['PlengerMonitorPlugin.java', 'PriceAlarmScheduler.java', 'PriceAlarmReceiver.java', 'PriceAlarmChecker.java', 'CoinSummaryReceiver.java', 'BootReceiver.java']) {
   const src = join(repoRoot, 'native', file);
   if (!existsSync(src)) fail('source native tidak ditemukan: ' + src);
   copyFileSync(src, join(javaDir, file));
@@ -88,38 +88,47 @@ for (const permission of permissions) {
   );
   console.log('manifest: permission ditambah ' + permission);
 }
-const receivers =
-  '        <receiver\n' +
-  '            android:name=".PriceAlarmReceiver"\n' +
-  '            android:exported="false" />\n' +
-  '        <receiver\n' +
-  '            android:name=".BootReceiver"\n' +
-  '            android:exported="true">\n' +
-  '            <intent-filter>\n' +
-  '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n' +
-  '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n' +
-  '            </intent-filter>\n' +
-  '        </receiver>\n';
-if (!manifest.includes('PriceAlarmReceiver')) {
+const receiverBlocks = [
+  ['PriceAlarmReceiver',
+    '        <receiver\n' +
+    '            android:name=".PriceAlarmReceiver"\n' +
+    '            android:exported="false" />\n'],
+  ['CoinSummaryReceiver',
+    '        <receiver\n' +
+    '            android:name=".CoinSummaryReceiver"\n' +
+    '            android:exported="false" />\n'],
+  ['BootReceiver',
+    '        <receiver\n' +
+    '            android:name=".BootReceiver"\n' +
+    '            android:exported="true">\n' +
+    '            <intent-filter>\n' +
+    '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n' +
+    '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n' +
+    '            </intent-filter>\n' +
+    '        </receiver>\n'],
+];
+for (const [name, block] of receiverBlocks) {
+  if (manifest.includes(name)) {
+    console.log('manifest: receiver ' + name + ' sudah ada (idempotent)');
+    continue;
+  }
   if (!manifest.includes('</application>')) fail('penutup </application> tidak ditemukan');
-  manifest = manifest.replace('</application>', receivers + '    </application>');
-  console.log('manifest: receiver exact alarm + boot ditambah');
-} else {
-  console.log('manifest: receiver exact alarm sudah ada (idempotent)');
+  manifest = manifest.replace('</application>', block + '    </application>');
+  console.log('manifest: receiver ' + name + ' ditambah');
 }
 writeFileSync(manifestPath, manifest);
 
-/* 4. Versi aplikasi 1.2.3 (versionCode 9) di build.gradle */
+/* 4. Versi aplikasi 1.2.4 (versionCode 10) di build.gradle */
 if (existsSync(buildGradlePath)) {
   let gradle = readFileSync(buildGradlePath, 'utf8');
   const before = gradle;
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 9');
-  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.2.3"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 10');
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.2.4"');
   if (gradle !== before) {
     writeFileSync(buildGradlePath, gradle);
-    console.log('build.gradle: versionCode 9, versionName 1.2.3');
-  } else if (gradle.includes('versionName "1.2.3"')) {
-    console.log('build.gradle: versi sudah 1.2.3 (idempotent)');
+    console.log('build.gradle: versionCode 10, versionName 1.2.4');
+  } else if (gradle.includes('versionName "1.2.4"')) {
+    console.log('build.gradle: versi sudah 1.2.4 (idempotent)');
   } else {
     fail('pola versionCode/versionName tidak ditemukan di app/build.gradle');
   }
