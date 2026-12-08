@@ -1,0 +1,24 @@
+# Dependencies & generated output
+node_modules/
+www/
+android/
+functions/node_modules/
+functions/lib/
+
+# Firebase / credentials — NEVER commit these
+google-services.json
+**/google-services.json
+GoogleService-Info.plist
+**/*.keystore
+**/*.jks
+service-account*.json
+*-service-account.json
+.env
+.env.*
+functions/.runtimeconfig.json
+firebase-debug.log
+.firebaserc
+
+# OS / editor
+.DS_Store
+Thumbs.db
