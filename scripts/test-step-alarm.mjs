@@ -148,3 +148,68 @@ let count = 0;
 assert.equal(count, 1);
 
 console.log('test-preset-btc-500: semua skenario lolos');
+
+
+// ===== Tab Alat + navigasi Harga|Belajar|Alat (v1.2.2) =====
+const cStart = app.indexOf('/* CALC_LOGIC_START */');
+const cEnd = app.indexOf('/* CALC_LOGIC_END */');
+assert.ok(cStart >= 0 && cEnd > cStart, 'penanda logika kalkulator tidak ditemukan');
+const { parseCalcNumber, convertUsdIdr, metalPerGram, assetValue, profitLoss } = new Function(
+  `${app.slice(cStart, cEnd)}\nreturn { parseCalcNumber, convertUsdIdr, metalPerGram, assetValue, profitLoss };`,
+)();
+
+// Parsing angka Indonesia.
+assert.equal(parseCalcNumber('1.837.800'), 1837800);
+assert.equal(parseCalcNumber('0,01'), 0.01);
+assert.equal(parseCalcNumber('47.500'), 47500);
+assert.equal(parseCalcNumber('Rp18.378'), 18378);
+assert.equal(parseCalcNumber('0'), 0);
+assert.equal(parseCalcNumber(''), null);
+assert.equal(parseCalcNumber('-5'), null);
+assert.equal(parseCalcNumber('abc'), null);
+
+// USD <-> Rupiah kurs live.
+assert.equal(convertUsdIdr(100, 'usd', 18378), 1837800);
+assert.ok(Math.abs(convertUsdIdr(1837800, 'idr', 18378) - 100) < 1e-9);
+assert.equal(convertUsdIdr(100, 'usd', null), null);
+
+// Emas/perak per gram dari spot troy ons.
+const gold = metalPerGram(3783, 18378);
+assert.ok(Math.abs(gold.usd - 3783 / 31.1034768) < 1e-9);
+assert.ok(Math.abs(gold.idr - gold.usd * 18378) < 1e-6);
+const silver = metalPerGram(45.7, null);
+assert.ok(Math.abs(silver.usd - 45.7 / 31.1034768) < 1e-9);
+assert.equal(silver.idr, null);
+assert.equal(metalPerGram(null, 18378), null);
+
+// Konversi jumlah aset.
+const btcVal = assetValue(0.01, 47524, 18378);
+assert.ok(Math.abs(btcVal.usd - 475.24) < 1e-9);
+assert.ok(Math.abs(btcVal.idr - 475.24 * 18378) < 1e-6);
+assert.equal(assetValue(1, null, 18378), null);
+
+// Untung/rugi.
+let pl = profitLoss(47000, 47524, 1);
+assert.equal(pl.total, 524);
+assert.ok(Math.abs(pl.pct - (524 / 47000) * 100) < 1e-9);
+pl = profitLoss(48000, 47524, 2);
+assert.equal(pl.total, -952);
+assert.ok(pl.pct < 0);
+assert.equal(profitLoss(0, 47524, 1), null);
+
+// Navigasi: Harga | Belajar | Alat, menu Alarm hilang, kartu preset di Harga.
+const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+for (const needle of ['data-value="harga"', 'data-value="belajar"', 'data-value="alat"']) {
+  assert.ok(index.includes(needle), `nav kehilangan ${needle}`);
+}
+assert.ok(!index.includes('data-value="alarm"'), 'menu Alarm masih ada di index');
+assert.ok(!app.includes('alarmSectionHtml'), 'seksi Alarm masih ada');
+assert.ok(!app.includes('data-value="alarm"'), 'tombol ke tab Alarm masih ada');
+assert.ok(app.includes("state.tab === 'alat'"), 'tab Alat tidak dirender');
+assert.ok(app.includes('heroHtml() + triggeredBannerHtml() + btcPresetCardHtml()'),
+  'kartu status BTC otomatis harus di tab Harga sesudah hero');
+for (const banned of ['Pasang alarm', 'alarm-form', 'submitAlarm']) {
+  assert.ok(!app.includes(banned), `form manual masih ada: ${banned}`);
+}
+
+console.log('test-alat-kalkulator: semua skenario lolos');
