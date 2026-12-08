@@ -1001,3 +1001,22 @@ body {
 @media (prefers-reduced-motion:reduce) {
   .splash-logo,.splash-glow,.splash-bar span { animation:none; }
 }
+
+/* Preset otomatis BTC tiap $500 (v1.2.1) */
+.preset-card {
+  margin-top: 14px; padding: 16px; border-radius: 24px;
+  background: var(--surface, #17141f); border: 1px solid rgba(180, 77, 255, .35);
+}
+.preset-card.on { border-color: rgba(180, 77, 255, .75); box-shadow: 0 0 0 1px rgba(180,77,255,.25), 0 10px 30px rgba(180,77,255,.12); }
+.preset-note { margin: 4px 0 0; font-size: 12px; color: var(--dim); line-height: 1.5; }
+.preset-switch {
+  flex-shrink: 0; width: 56px; height: 32px; border-radius: 999px; border: 0;
+  background: #3a3548; position: relative; cursor: pointer; padding: 0;
+  transition: background .2s ease;
+}
+.preset-switch span {
+  position: absolute; top: 4px; left: 4px; width: 24px; height: 24px;
+  border-radius: 50%; background: #fff; transition: transform .2s ease;
+}
+.preset-switch.on { background: #b44dff; }
+.preset-switch.on span { transform: translateX(24px); }
