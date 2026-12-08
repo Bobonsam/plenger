@@ -1039,27 +1039,81 @@
     return '<span class="indonesia-flag' + (extraClass ? ' ' + extraClass : '') + '" aria-hidden="true"></span>';
   }
 
+  /** Bendera Amerika Serikat SVG inline (stripes + canton + bintang),
+   *  bukan emoji agar render Android konsisten. */
+  function usaFlagHtml(extraClass) {
+    var stars = '';
+    for (var row = 0; row < 4; row++) {
+      for (var col = 0; col < 5; col++) {
+        stars += '<circle cx="' + (3 + col * 4) + '" cy="' + (3 + row * 4) + '" r="1.05" fill="#fff"></circle>';
+      }
+    }
+    return '<span class="usa-flag' + (extraClass ? ' ' + extraClass : '') + '" aria-hidden="true">' +
+      '<svg viewBox="0 0 38 26" preserveAspectRatio="none" focusable="false">' +
+      '<rect width="38" height="26" fill="#fff"></rect>' +
+      '<path d="M0 0h38v4H0zM0 8h38v4H0zM0 16h38v4H0zM0 24h38v2H0z" fill="#b31942"></path>' +
+      '<rect width="20" height="14" fill="#0a3161"></rect>' + stars + '</svg></span>';
+  }
+
+  /** Logo/simbol asli tiap aset sebagai SVG inline. Ini fallback offline
+   *  di belakang logo CoinGecko; bukan lagi tulisan ticker dalam lingkaran. */
+  function assetLogoSvg(assetId) {
+    var logos = {
+      bitcoin: '<circle cx="24" cy="24" r="24" fill="#f7931a"></circle>' +
+        '<g fill="#fff"><rect x="18.2" y="9" width="3" height="7"></rect><rect x="24.2" y="9" width="3" height="7"></rect>' +
+        '<rect x="18.2" y="32" width="3" height="7"></rect><rect x="24.2" y="32" width="3" height="7"></rect></g>' +
+        '<path d="M15 14h12.2c4.6 0 7.6 2.2 7.6 5.5 0 2.5-1.5 4.2-3.9 4.9 3 .6 5.1 2.6 5.1 5.5 0 3.7-3.2 6.1-8.2 6.1H15zM20.6 18.4v4.8h6.2c1.9 0 3-1 3-2.4s-1.1-2.4-3-2.4zM20.6 26.8v5.3h6.8c2.2 0 3.5-1.1 3.5-2.7s-1.3-2.6-3.5-2.6z" fill="#fff" fill-rule="evenodd" transform="rotate(14 24 24)"></path>',
+      ethereum: '<circle cx="24" cy="24" r="24" fill="#627eea"></circle>' +
+        '<polygon points="24,7 35,24 24,30" fill="#fff" opacity=".92"></polygon>' +
+        '<polygon points="24,7 13,24 24,30" fill="#dbe4ff"></polygon>' +
+        '<polygon points="24,33 35,27 24,42" fill="#fff"></polygon>' +
+        '<polygon points="24,33 13,27 24,42" fill="#b9c8ff"></polygon>',
+      solana: '<circle cx="24" cy="24" r="24" fill="#111318"></circle>' +
+        '<polygon points="15,13 34,13 29,19 10,19" fill="#9945ff"></polygon>' +
+        '<polygon points="10,21 29,21 34,27 15,27" fill="#19b5fe"></polygon>' +
+        '<polygon points="15,29 34,29 29,35 10,35" fill="#14f195"></polygon>',
+      binancecoin: '<circle cx="24" cy="24" r="24" fill="#1e2329"></circle>' +
+        '<g fill="#f0b90b"><polygon points="24,17 31,24 24,31 17,24"></polygon>' +
+        '<polygon points="24,5 29,10 24,15 19,10"></polygon>' +
+        '<polygon points="24,33 29,38 24,43 19,38"></polygon>' +
+        '<polygon points="5,24 10,19 15,24 10,29"></polygon>' +
+        '<polygon points="33,24 38,19 43,24 38,29"></polygon></g>',
+      hyperliquid: '<circle cx="24" cy="24" r="24" fill="#072723"></circle>' +
+        '<path d="M31.5 7c4.8 6.2 8.5 11.4 8.5 17.2C40 33.6 33.2 40 24.8 40 16.9 40 10.5 34.2 10.5 26.7c0-5.2 3.1-9.6 7.5-11.7-1 3.2-.5 6.2 1.4 8.7 1.5 2 3.7 3.1 6.1 3.1 3.3 0 6-2.7 6-6 0-2.4-1.4-4.5-3.4-5.5C29.6 12.7 30.8 9.9 31.5 7z" fill="#97fce4"></path>',
+      ripple: '<circle cx="24" cy="24" r="24" fill="#111"></circle>' +
+        '<path d="M13 12l7.2 8.1c1.7 1.9 4.1 1.9 5.8 0L33 12h-6.2l-3.8 4.3L19.2 12zM13 36l7.2-8.1c1.7-1.9 4.1-1.9 5.8 0L33 36h-6.2l-3.8-4.3L19.2 36z" fill="#fff"></path>',
+      gold: '<circle cx="24" cy="24" r="24" fill="#fff4d6"></circle>' +
+        '<polygon points="15,17 33,17 39,32 9,32" fill="#d99a1f"></polygon>' +
+        '<polygon points="15,17 33,17 36,24 12,24" fill="#f6c453"></polygon>' +
+        '<polygon points="12,24 36,24 39,32 9,32" fill="#b54708" opacity=".55"></polygon>',
+      silver: '<circle cx="24" cy="24" r="24" fill="#eef2f5"></circle>' +
+        '<polygon points="15,17 33,17 39,32 9,32" fill="#9fb0bc"></polygon>' +
+        '<polygon points="15,17 33,17 36,24 12,24" fill="#e5edf2"></polygon>' +
+        '<polygon points="12,24 36,24 39,32 9,32" fill="#71828f" opacity=".55"></polygon>',
+    };
+    if (!logos[assetId]) return '';
+    return '<svg class="asset-logo-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false">' + logos[assetId] + '</svg>';
+  }
+
   function assetIconHtml(assetId, name, symbol, size) {
     size = size || 44;
     var style = 'width:' + size + 'px;height:' + size + 'px;';
     if (assetId === 'usdidr') {
-      return '<span class="asset-icon indonesia-icon" style="' + style + '" role="img" aria-label="Bendera Indonesia">' +
-        indonesiaFlagHtml('indonesia-flag-asset') + '</span>';
+      return '<span class="asset-icon fx-pair-icon" style="width:' + Math.round(size * 1.45) + 'px;height:' + size + 'px;" role="img" aria-label="Bendera Amerika Serikat dan Indonesia">' +
+        usaFlagHtml('usa-flag-asset') + indonesiaFlagHtml('indonesia-flag-asset') + '</span>';
     }
-    if (assetId === 'gold') {
-      return '<span class="asset-icon" style="' + style + 'background:#fff8e6" aria-hidden="true"><span class="metal-bar gold">Au</span></span>';
-    }
-    if (assetId === 'silver') {
-      return '<span class="asset-icon" style="' + style + 'background:#f4f6f8" aria-hidden="true"><span class="metal-bar silver">Ag</span></span>';
+    var logo = assetLogoSvg(assetId);
+    if (assetId === 'gold' || assetId === 'silver') {
+      return '<span class="asset-icon asset-logo-icon" style="' + style + '" role="img" aria-label="Logo ' + esc(name) + '">' + logo + '</span>';
     }
     var asset = assetById(assetId);
     var src = (asset && asset.image) || FALLBACK_ICONS[assetId] || '';
     if (!src) {
-      return '<span class="asset-icon" style="' + style + '" aria-hidden="true">' + esc(symbol) + '</span>';
+      return '<span class="asset-icon asset-logo-icon" style="' + style + '" role="img" aria-label="Logo ' + esc(name) + '">' + logo + '</span>';
     }
-    return '<span class="asset-icon" style="' + style + '">' +
-      '<img src="' + esc(src) + '" alt="Simbol ' + esc(name) + ' (' + esc(symbol) + ')" width="' + size + '" height="' + size + '" loading="lazy" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-      '<span class="fallback-sym">' + esc(symbol) + '</span>' +
+    return '<span class="asset-icon asset-logo-icon" style="' + style + '">' +
+      '<span class="asset-logo-fallback" aria-hidden="true">' + logo + '</span>' +
+      '<img src="' + esc(src) + '" alt="Logo ' + esc(name) + ' (' + esc(symbol) + ')" width="' + size + '" height="' + size + '" loading="lazy" onerror="this.style.display=\'none\'">' +
       '</span>';
   }
 
@@ -1121,7 +1175,7 @@
         '<div class="currency-box">' +
           '<p class="currency-label" id="currency-label">Mata uang</p>' +
           '<div class="toggle-group" role="group" aria-labelledby="currency-label">' +
-            '<button type="button" class="toggle-btn' + (state.currency === 'usd' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'usd') + '" aria-label="Tampilkan harga dalam USD (dolar)" data-action="toggle-currency" data-value="usd">$ USD</button>' +
+            '<button type="button" class="toggle-btn' + (state.currency === 'usd' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'usd') + '" aria-label="Tampilkan harga dalam USD (dolar)" data-action="toggle-currency" data-value="usd">' + usaFlagHtml('usa-flag-toggle') + '<span>$ USD</span></button>' +
             '<button type="button" class="toggle-btn' + (state.currency === 'idr' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'idr') + '" aria-label="Tampilkan harga dalam Rupiah (IDR)" data-action="toggle-currency" data-value="idr">' + indonesiaFlagHtml('indonesia-flag-toggle') + '<span>Rp Rupiah</span></button>' +
           '</div>' +
         '</div>' +
@@ -1283,8 +1337,8 @@
 
   /* ================= Alat (kalkulator, tanpa update konten) ================= */
 
-  function calcField(label, id, value, placeholder) {
-    return '<label class="calc-field"><span>' + esc(label) + '</span>' +
+  function calcField(label, id, value, placeholder, labelHtml) {
+    return '<label class="calc-field"><span class="calc-label">' + (labelHtml || esc(label)) + '</span>' +
       '<input type="text" inputmode="decimal" autocomplete="off" id="' + id + '"' +
       ' data-calc="' + id + '" value="' + esc(value) + '" placeholder="' + esc(placeholder || '') + '"></label>';
   }
@@ -1379,10 +1433,10 @@
       'Angka boleh ditulis ala Indonesia, contoh 1.500.000 atau 0,01.</p>' +
 
       '<section class="calc-card" aria-label="Konversi dolar rupiah">' +
-        '<h3>' + indonesiaFlagHtml('indonesia-flag-calc') + ' Dolar ↔ Rupiah</h3>' +
+        '<h3 class="calc-fx-title">' + usaFlagHtml('usa-flag-calc') + '<span>Dolar</span><span aria-hidden="true">↔</span>' + indonesiaFlagHtml('indonesia-flag-calc') + '<span>Rupiah</span></h3>' +
         '<div class="calc-grid">' +
-          calcField('USD ($)', 'calcUsd', state.calcUsd, '100') +
-          calcField('Rupiah (Rp)', 'calcIdr', idrValue, '1.500.000') +
+          calcField('USD ($)', 'calcUsd', state.calcUsd, '100', usaFlagHtml('usa-flag-label') + '<span>USD ($)</span>') +
+          calcField('Rupiah (Rp)', 'calcIdr', idrValue, '1.500.000', indonesiaFlagHtml('indonesia-flag-label') + '<span>Rupiah (Rp)</span>') +
         '</div><p class="calc-result" id="calc-fx-result">' + esc(r.fx) + '</p></section>' +
 
       '<section class="calc-card" aria-label="Emas dan perak per gram">' +

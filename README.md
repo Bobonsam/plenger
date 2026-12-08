@@ -4,7 +4,7 @@ Pantau harga kripto, logam mulia, dan kurs dolar–rupiah — aplikasi Android
 buatan bobon (Academy Plenger). Tiga tab, Bahasa Indonesia, tanpa
 akun, tanpa kunci API.
 
-## Fitur v1.2.2
+## Fitur v1.2.3
 
 - **Harga live**: BTC, ETH, SOL, BNB, HYPE, XRP (CoinGecko), emas XAU dan
   perak XAG (spot, gold-api.com), kurs USD/IDR (Frankfurter).
@@ -13,8 +13,8 @@ akun, tanpa kunci API.
   FAQ, DYOR), loading masuk aplikasi berlogo asli, dan tab Alat berisi
   kalkulator USD↔Rupiah, emas/perak per gram, konversi jumlah aset,
   dan untung/rugi sederhana memakai harga live.
-- **Hero Bitcoin** gelap: harga raksasa, % 24 jam, sparkline 7 hari.
-- **Toggle mata uang** $ USD / bendera Indonesia + Rp Rupiah (tersimpan di perangkat).
+- **Hero Bitcoin** gelap: logo Bitcoin oranye asli, harga raksasa, % 24 jam, sparkline 7 hari. Logo ETH/SOL/BNB/HYPE/XRP/emas/perak juga simbol aslinya, dengan fallback SVG offline.
+- **Toggle mata uang** bendera Amerika Serikat + $ USD / bendera Indonesia + Rp Rupiah (tersimpan di perangkat).
 - **Grafik kurs** 30 titik + statistik hari terakhir / 7 hari / selama chart.
 - **Detail tiap aset**: % 1 jam / 24 jam / 7 hari, tertinggi–terendah 24 jam.
 - **BTC otomatis tiap $500**: preset bawaan aktif sendiri sejak aplikasi
@@ -28,7 +28,7 @@ akun, tanpa kunci API.
   kalau sumber gagal, tampil harga terakhir yang berhasil diambil + pesan
   kesalahan — **tidak ada angka yang dikarang**.
 
-## Status jujur (v1.2.2 — notif biasa tanpa Blaze)
+## Status jujur (v1.2.3 — notif biasa tanpa Blaze)
 
 - **Alarm bunyi juga saat aplikasi tidak dibuka**, memakai rantai
   exact alarm Android: harga dicek sekitar tiap 45 detik langsung dari HP
@@ -45,7 +45,7 @@ akun, tanpa kunci API.
   izinkan autostart + baterai tanpa batas untuk Plenger bila perlu.
   Doze/baterai tetap bisa menunda cek pada sebagian perangkat.
 - FCM (`functions/` + `FCM-SETUP.md`) tetap opsi masa depan saja dan
-  **tidak aktif** di v1.2.2.
+  **tidak aktif** di v1.2.3.
 - **Sengaja TIDAK ada polling background 15 menit** (perintah bobon).
 
 ## Sumber data
@@ -71,7 +71,7 @@ native/                            Plugin + exact alarm receiver/checker (Java)
 scripts/inject-android.mjs         Injeksi kode native ke android/ saat build
 functions/                         Watcher FCM opsi masa depan (tidak aktif)
 firebase.json                      Konfigurasi deploy functions
-FCM-SETUP.md                       Opsi Firebase masa depan (tidak aktif di v1.2.2)
+FCM-SETUP.md                       Opsi Firebase masa depan (tidak aktif di v1.2.3)
 .github/workflows/build-apk.yml    Build APK otomatis → GitHub Releases
 ```
 
@@ -85,7 +85,7 @@ Plenger asli buatan bobon, bukan gambar ulang/teks AP.
 ### Otomatis (GitHub Actions)
 
 Setiap push ke `main` + tombol manual: build APK debug → Release
-`v1.2.2` dengan `app-debug.apk`. Unduh di tab **Releases** repo ini.
+`v1.2.3` dengan `app-debug.apk`. Unduh di tab **Releases** repo ini.
 
 ### Lokal
 

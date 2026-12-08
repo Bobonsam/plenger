@@ -470,16 +470,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-weight: 800;
 }
 .asset-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.asset-icon .fallback-sym {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  font-size: 12px;
-  font-weight: 800;
-  background: var(--surface-2);
-}
 .asset-icon.indonesia-icon {
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: #ffffff;
@@ -499,28 +489,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   border: 1px solid rgba(0, 0, 0, 0.22);
   border-radius: 3px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-}
-/* Batangan logam murni CSS — tanpa file gambar. */
-.metal-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 62%;
-  height: 34%;
-  border-radius: 3px;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18), inset 0 2px 0 rgba(255, 255, 255, 0.35);
-}
-.metal-bar.gold {
-  background: linear-gradient(135deg, #f6c453 0%, #d99a1f 55%, #b54708 100%);
-  color: #3d2503;
-}
-.metal-bar.silver {
-  background: linear-gradient(135deg, #f2f4f6 0%, #c7d0d8 55%, #8a979f 100%);
-  color: #2b343a;
 }
 
 /* ---------- Alarm section ---------- */
@@ -1050,3 +1018,18 @@ body {
   .calc-grid { grid-template-columns:1fr; }
   .calc-result { font-size:17px; }
 }
+
+/* Logo aset asli + pasangan bendera AS–Indonesia (v1.2.3) */
+.asset-logo-icon { position:relative; background:#111318; }
+.asset-logo-fallback,.asset-logo-svg { display:block; width:100%; height:100%; }
+.asset-logo-fallback { position:absolute; inset:0; }
+.asset-logo-icon > img { position:relative; z-index:1; }
+.usa-flag { display:inline-block; flex:0 0 auto; overflow:hidden; line-height:0; }
+.usa-flag svg { display:block; width:100%; height:100%; }
+.usa-flag-toggle,.indonesia-flag-toggle { width:20px; height:14px; border:1px solid rgba(0,0,0,.22); border-radius:3px; box-shadow:0 1px 4px rgba(0,0,0,.28); }
+.fx-pair-icon { border-radius:999px; background:#fff; }
+.fx-pair-icon .usa-flag-asset,.fx-pair-icon .indonesia-flag-asset { width:50%; height:100%; }
+.calc-fx-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.usa-flag-calc,.indonesia-flag-calc { width:28px; height:19px; border:1px solid rgba(0,0,0,.22); border-radius:4px; }
+.calc-label { display:inline-flex; align-items:center; gap:6px; }
+.usa-flag-label,.indonesia-flag-label { width:20px; height:14px; border:1px solid rgba(0,0,0,.22); border-radius:3px; }
