@@ -25,10 +25,12 @@ jobs:
           node-version: "20"
           cache: npm
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
-          java-version: "17"
+          # Capacitor 7.x (capacitor-android) menuntut source release 21 —
+          # Java 17 gagal "invalid source release: 21" di compileDebugJavaWithJavac.
+          java-version: "21"
           distribution: temurin
 
       - name: Setup Android SDK
