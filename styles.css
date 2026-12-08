@@ -480,11 +480,25 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-weight: 800;
   background: var(--surface-2);
 }
-.asset-icon.fx-chip {
-  border: 0;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 800;
+.asset-icon.indonesia-icon {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: #ffffff;
+}
+.indonesia-flag {
+  display: inline-block;
+  flex: 0 0 auto;
+  background: linear-gradient(to bottom, #e70011 0 50%, #ffffff 50% 100%);
+}
+.indonesia-flag-asset {
+  width: 100%;
+  height: 100%;
+}
+.indonesia-flag-toggle {
+  width: 20px;
+  height: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  border-radius: 3px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 /* Batangan logam murni CSS — tanpa file gambar. */
 .metal-bar {
@@ -719,7 +733,15 @@ body {
   background: rgba(0,0,0,0.34);
   padding: 4px;
 }
-.toggle-btn { color: #d9d0f2; padding: 9px 15px; font-size: 14px; }
+.toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #d9d0f2;
+  padding: 9px 15px;
+  font-size: 14px;
+}
 .toggle-btn.active {
   background: linear-gradient(135deg, #c86bff, #9333ea);
   color: #fff;
@@ -854,3 +876,4 @@ body {
 @media (max-width: 560px) {
   .monitor-checklist li { align-items: flex-start; flex-direction: column; }
 }
+.segmented-3 .seg-btn { padding-left: 6px; padding-right: 6px; font-size: 13px; }

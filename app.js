@@ -134,8 +134,11 @@
     formError: null,
     editingId: null,
     formAsset: 'bitcoin',
+    formMode: 'target',
     formCondition: 'above',
+    formDirection: 'up',
     formTarget: '',
+    formStep: '',
     formNote: '',
     alarms: [],
     monitorStatus: null,
@@ -238,13 +241,24 @@
       } catch (e) { nativeAlarms = []; }
       var changed = false;
       nativeAlarms.forEach(function (na) {
-        if (!na || na.status !== 'triggered') return;
+        if (!na) return;
         var local = state.alarms.find(function (a) { return a.id === na.id; });
-        if (local && local.status === 'active') {
+        if (!local) return;
+        if (na.status === 'triggered' && local.status === 'active') {
           local.status = 'triggered';
           local.triggeredAt = na.triggeredAt || local.triggeredAt;
           local.triggeredPrice = (typeof na.triggeredPrice === 'number')
             ? na.triggeredPrice : local.triggeredPrice;
+          changed = true;
+        }
+        // State mode langkah dari native menang bila lebih baru, supaya
+        // bucket/level terakhir tidak mundur sesudah background check.
+        if (na.mode === 'step' && local.mode === 'step' &&
+            typeof na.stateUpdatedAt === 'number' &&
+            na.stateUpdatedAt > (local.stateUpdatedAt || 0)) {
+          ['lastBucket', 'lastPrice', 'lastNotifiedLevel', 'lastNotifiedDirection',
+           'lastStepAt', 'lastStepPrice', 'lastStepLevel', 'stateUpdatedAt']
+            .forEach(function (key) { local[key] = na[key] === undefined ? null : na[key]; });
           changed = true;
         }
       });
@@ -724,16 +738,99 @@
     });
   }
 
+
+  /* STEP_ALARM_LOGIC_START */
+  /**
+   * Transisi alarm "Notif tiap langkah". Level adalah kelipatan langkah:
+   * mulai 47.000 langkah 500 naik -> 47.500, lalu 48.000. Turun dari
+   * 47.000 -> 46.500. Lompat beberapa level menghasilkan satu event
+   * ringkas pada level terjauh. Level yang baru dinotifikasi tidak
+   * diulang selama harga masih berosilasi dalam setengah langkah dari
+   * level itu; sesudah menjauh >= setengah langkah, level boleh kena lagi.
+   */
+  function stepAlarmTransition(alarm, price, nowMs) {
+    var step = alarm && alarm.stepUsd;
+    if (!alarm || typeof price !== 'number' || !Number.isFinite(price) || price <= 0 ||
+        typeof step !== 'number' || !Number.isFinite(step) || step <= 0) {
+      return { changed: false, event: null };
+    }
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var bucket = Math.floor(price / step + 1e-9);
+    if (typeof alarm.lastPrice !== 'number' || !Number.isFinite(alarm.lastPrice)) {
+      alarm.lastPrice = price;
+      alarm.lastBucket = bucket;
+      alarm.stateUpdatedAt = now;
+      return { changed: true, event: null };
+    }
+    var changed = false;
+    if (typeof alarm.lastNotifiedLevel === 'number' &&
+        Math.abs(price - alarm.lastNotifiedLevel) >= step * 0.5) {
+      alarm.lastNotifiedLevel = null;
+      alarm.lastNotifiedDirection = null;
+      changed = true;
+    }
+    var prev = alarm.lastPrice;
+    var event = null;
+    var direction = alarm.direction || 'up';
+    if (price > prev) {
+      var firstUp = (Math.floor(prev / step + 1e-9) + 1) * step;
+      if (price >= firstUp) {
+        var levelUp = Math.floor(price / step + 1e-9) * step;
+        if ((direction === 'up' || direction === 'both') &&
+            levelUp !== alarm.lastNotifiedLevel) {
+          event = {
+            direction: 'up', level: levelUp, price: price,
+            crossedCount: Math.max(1, Math.round((levelUp - firstUp) / step) + 1),
+          };
+        }
+      }
+    } else if (price < prev) {
+      var firstDown = (Math.ceil(prev / step - 1e-9) - 1) * step;
+      if (firstDown > 0 && price <= firstDown) {
+        var levelDown = Math.ceil(price / step - 1e-9) * step;
+        if ((direction === 'down' || direction === 'both') &&
+            levelDown !== alarm.lastNotifiedLevel) {
+          event = {
+            direction: 'down', level: levelDown, price: price,
+            crossedCount: Math.max(1, Math.round((firstDown - levelDown) / step) + 1),
+          };
+        }
+      }
+    }
+    if (bucket !== alarm.lastBucket) changed = true;
+    alarm.lastPrice = price;
+    alarm.lastBucket = bucket;
+    if (event) {
+      alarm.lastNotifiedLevel = event.level;
+      alarm.lastNotifiedDirection = event.direction;
+      alarm.lastStepAt = new Date(now).toISOString();
+      alarm.lastStepPrice = price;
+      alarm.lastStepLevel = event.level;
+      changed = true;
+    }
+    if (changed) alarm.stateUpdatedAt = now;
+    return { changed: changed, event: event };
+  }
+  /* STEP_ALARM_LOGIC_END */
+
   /** Cek semua alarm aktif terhadap harga terbaru. Mengembalikan alarm yang baru kena. */
   function evaluateAlarms() {
     var priceById = {};
     state.assets.forEach(function (a) { priceById[a.id] = a.priceUsd; });
     var newly = [];
+    var stepEvents = [];
+    var stateChanged = false;
     var nowIso = new Date().toISOString();
     state.alarms.forEach(function (alarm) {
       if (alarm.status !== 'active') return;
       var price = priceById[alarm.assetId];
       if (price === undefined || price === null) return;
+      if (alarm.mode === 'step') {
+        var transition = stepAlarmTransition(alarm, price);
+        if (transition.changed) stateChanged = true;
+        if (transition.event) stepEvents.push({ alarm: alarm, event: transition.event });
+        return;
+      }
       var hit = alarm.condition === 'above' ? price >= alarm.targetUsd : price <= alarm.targetUsd;
       if (!hit) return;
       alarm.status = 'triggered';
@@ -741,10 +838,9 @@
       alarm.triggeredPrice = price;
       newly.push(alarm);
     });
-    if (newly.length > 0) {
-      saveAlarms();
-      newly.forEach(function (alarm) { notifyAlarm(alarm); });
-    }
+    if (newly.length > 0 || stateChanged) saveAlarms();
+    newly.forEach(function (alarm) { notifyAlarm(alarm); });
+    stepEvents.forEach(function (item) { notifyStepAlarm(item.alarm, item.event); });
     return newly;
   }
 
@@ -771,19 +867,45 @@
     } catch (e) { /* abaikan — banner tetap tampil */ }
   }
 
+  function notifyStepAlarm(alarm, event) {
+    try {
+      var cap = window.Capacitor;
+      var LN = cap && cap.Plugins && cap.Plugins.LocalNotifications;
+      if (!LN || typeof LN.schedule !== 'function') return;
+      var title = '🔔 ' + alarm.symbol + (event.direction === 'up' ? ' naik melewati ' : ' turun melewati ') +
+        alarmMoney(alarm.assetId, event.level);
+      var body = 'Harga sekarang ' + alarmMoney(alarm.assetId, event.price) +
+        ' · langkah ' + alarmMoney(alarm.assetId, alarm.stepUsd) +
+        (event.crossedCount > 1 ? ' · melewati ' + event.crossedCount + ' level sekaligus' : '') +
+        (alarm.note ? ' — ' + alarm.note : '');
+      LN.schedule({
+        notifications: [{
+          id: (alarm.id % 2147483647) || 1,
+          title: title,
+          body: body,
+          schedule: { at: new Date(Date.now() + 1000) },
+          channelId: 'plenger_alarms',
+          smallIcon: 'ic_notification',
+        }],
+      }).catch(function () { /* abaikan */ });
+    } catch (e) { /* abaikan */ }
+  }
+
   function changeCurrency(next) {
     if (next === state.currency) return;
     // Angka target yang sedang diketik ikut dikonversi, biar tidak salah tafsir.
     // Target kurs selalu Rupiah per $1, jadi tidak ikut dikonversi.
     var formIsFx = state.formAsset === 'usdidr';
-    var typed = parseTarget(state.formTarget);
     var rate = usdIdrRate();
-    if (!formIsFx && typed !== null && rate !== null) {
-      var converted = next === 'idr' ? typed * rate : typed / rate;
-      state.formTarget = next === 'idr'
-        ? String(Math.round(converted))
-        : String(Math.round(converted * 10000) / 10000);
-    }
+    ['formTarget', 'formStep'].forEach(function (key) {
+      var typed = parseTarget(state[key]);
+      if (!formIsFx && typed !== null && rate !== null) {
+        var converted = next === 'idr' ? typed * rate : typed / rate;
+        state[key] = next === 'idr'
+          ? String(Math.round(converted))
+          : String(Math.round(converted * 10000) / 10000);
+      }
+    });
     state.currency = next;
     try { window.localStorage.setItem(CURRENCY_KEY, next); } catch (e) { /* abaikan */ }
     render();
@@ -802,10 +924,17 @@
     var rate = usdIdrRate();
     state.editingId = alarm.id;
     state.formAsset = alarm.assetId;
-    state.formCondition = alarm.condition;
+    state.formMode = alarm.mode === 'step' ? 'step' : 'target';
+    state.formCondition = alarm.condition || 'above';
+    state.formDirection = alarm.direction || 'up';
     state.formTarget = alarm.assetId !== 'usdidr' && state.currency === 'idr' && rate !== null
-      ? String(Math.round(alarm.targetUsd * rate))
-      : String(alarm.targetUsd);
+      ? String(Math.round((alarm.targetUsd || 0) * rate))
+      : String(alarm.targetUsd || '');
+    state.formStep = alarm.mode === 'step'
+      ? (alarm.assetId !== 'usdidr' && state.currency === 'idr' && rate !== null
+        ? String(Math.round(alarm.stepUsd * rate))
+        : String(alarm.stepUsd))
+      : '';
     state.formNote = alarm.note || '';
     state.formError = null;
     render();
@@ -821,18 +950,30 @@
 
   function submitAlarm() {
     var formIsFx = state.formAsset === 'usdidr';
-    var target = parseTarget(state.formTarget);
-    if (target === null) {
-      state.formError = formIsFx
-        ? 'Isi kurs target yang benar dulu, contoh: 19000.'
-        : state.currency === 'idr'
-          ? 'Isi harga target yang benar dulu, contoh: 800000000.'
-          : 'Isi harga target yang benar dulu, contoh: 50000 atau 0,75.';
+    var isStep = state.formMode === 'step';
+    var typed = parseTarget(isStep ? state.formStep : state.formTarget);
+    if (typed === null) {
+      state.formError = isStep
+        ? (formIsFx
+          ? 'Isi besar langkah yang benar dulu, contoh: 100.'
+          : state.currency === 'idr'
+            ? 'Isi besar langkah yang benar dulu, contoh: 1000000.'
+            : 'Isi besar langkah yang benar dulu, contoh BTC: 500.')
+        : formIsFx
+          ? 'Isi kurs target yang benar dulu, contoh: 19000.'
+          : state.currency === 'idr'
+            ? 'Isi harga target yang benar dulu, contoh: 800000000.'
+            : 'Isi harga target yang benar dulu, contoh: 50000 atau 0,75.';
       render();
       return;
     }
-    if (target > 10000000) {
+    if (typed > 10000000 && !isStep) {
       state.formError = 'Target maksimal 10.000.000.';
+      render();
+      return;
+    }
+    if (isStep && typed > 100000000) {
+      state.formError = 'Besar langkah maksimal 100.000.000.';
       render();
       return;
     }
@@ -848,42 +989,52 @@
       render();
       return;
     }
-    var targetUsd = !formIsFx && state.currency === 'idr' && rate ? target / rate : target;
+    var storedValue = !formIsFx && state.currency === 'idr' && rate ? typed / rate : typed;
     var def = ASSETS.find(function (a) { return a.id === state.formAsset; });
     if (!def) {
       state.formError = 'Aset tidak dikenal.';
       render();
       return;
     }
+    var currentAsset = assetById(def.id);
+    var currentPrice = currentAsset ? currentAsset.priceUsd : null;
+    var alarm;
     if (state.editingId !== null) {
-      var existing = state.alarms.find(function (a) { return a.id === state.editingId; });
-      if (existing) {
-        existing.assetId = def.id;
-        existing.symbol = def.symbol;
-        existing.condition = state.formCondition;
-        existing.targetUsd = targetUsd;
-        existing.note = note || null;
-        existing.status = 'active';
-        existing.triggeredAt = null;
-        existing.triggeredPrice = null;
-      }
-    } else {
-      state.alarms.push({
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        assetId: def.id,
-        symbol: def.symbol,
-        condition: state.formCondition,
-        targetUsd: targetUsd,
-        note: note || null,
-        status: 'active',
-        triggeredAt: null,
-        triggeredPrice: null,
-        createdAt: new Date().toISOString(),
-      });
+      alarm = state.alarms.find(function (a) { return a.id === state.editingId; });
     }
+    if (!alarm) {
+      alarm = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        createdAt: new Date().toISOString(),
+      };
+      state.alarms.push(alarm);
+    }
+    alarm.assetId = def.id;
+    alarm.symbol = def.symbol;
+    alarm.mode = isStep ? 'step' : 'target';
+    alarm.condition = isStep
+      ? (state.formDirection === 'down' ? 'below' : 'above')
+      : state.formCondition;
+    alarm.direction = isStep ? state.formDirection : null;
+    alarm.targetUsd = isStep ? null : storedValue;
+    alarm.stepUsd = isStep ? storedValue : null;
+    alarm.note = note || null;
+    alarm.status = 'active';
+    alarm.triggeredAt = null;
+    alarm.triggeredPrice = null;
+    alarm.lastBucket = isStep && currentPrice !== null
+      ? Math.floor(currentPrice / storedValue + 1e-9) : null;
+    alarm.lastPrice = isStep ? currentPrice : null;
+    alarm.lastNotifiedLevel = null;
+    alarm.lastNotifiedDirection = null;
+    alarm.lastStepAt = null;
+    alarm.lastStepPrice = null;
+    alarm.lastStepLevel = null;
+    alarm.stateUpdatedAt = Date.now();
     saveAlarms();
     state.editingId = null;
     state.formTarget = '';
+    state.formStep = '';
     state.formNote = '';
     state.formError = null;
     render();
@@ -915,11 +1066,16 @@
       '</svg>';
   }
 
+  function indonesiaFlagHtml(extraClass) {
+    return '<span class="indonesia-flag' + (extraClass ? ' ' + extraClass : '') + '" aria-hidden="true"></span>';
+  }
+
   function assetIconHtml(assetId, name, symbol, size) {
     size = size || 44;
     var style = 'width:' + size + 'px;height:' + size + 'px;';
     if (assetId === 'usdidr') {
-      return '<span class="asset-icon fx-chip" style="' + style + 'font-size:' + (size >= 40 ? 13 : 10) + 'px" aria-hidden="true">$/Rp</span>';
+      return '<span class="asset-icon indonesia-icon" style="' + style + '" role="img" aria-label="Bendera Indonesia">' +
+        indonesiaFlagHtml('indonesia-flag-asset') + '</span>';
     }
     if (assetId === 'gold') {
       return '<span class="asset-icon" style="' + style + 'background:#fff8e6" aria-hidden="true"><span class="metal-bar gold">Au</span></span>';
@@ -997,7 +1153,7 @@
           '<p class="currency-label" id="currency-label">Mata uang</p>' +
           '<div class="toggle-group" role="group" aria-labelledby="currency-label">' +
             '<button type="button" class="toggle-btn' + (state.currency === 'usd' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'usd') + '" aria-label="Tampilkan harga dalam USD (dolar)" data-action="toggle-currency" data-value="usd">$ USD</button>' +
-            '<button type="button" class="toggle-btn' + (state.currency === 'idr' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'idr') + '" aria-label="Tampilkan harga dalam Rupiah (IDR)" data-action="toggle-currency" data-value="idr">Rp Rupiah</button>' +
+            '<button type="button" class="toggle-btn' + (state.currency === 'idr' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'idr') + '" aria-label="Tampilkan harga dalam Rupiah (IDR)" data-action="toggle-currency" data-value="idr">' + indonesiaFlagHtml('indonesia-flag-toggle') + '<span>Rp Rupiah</span></button>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -1124,7 +1280,29 @@
     return html + '</li>';
   }
 
+  function nextStepLevels(assetId, stepStored, price) {
+    if (!stepStored || price === null || price === undefined) return null;
+    return {
+      up: (Math.floor(price / stepStored + 1e-9) + 1) * stepStored,
+      down: (Math.ceil(price / stepStored - 1e-9) - 1) * stepStored,
+    };
+  }
+
   function hintText() {
+    if (state.formMode === 'step') {
+      var stepTyped = parseTarget(state.formStep);
+      if (stepTyped === null) return '';
+      var stepRate = usdIdrRate();
+      var stepStored = state.formAsset !== 'usdidr' && state.currency === 'idr' && stepRate
+        ? stepTyped / stepRate : stepTyped;
+      var asset = assetById(state.formAsset);
+      var levels = asset ? nextStepLevels(state.formAsset, stepStored, asset.priceUsd) : null;
+      if (!levels) return 'Notif muncul tiap harga melewati kelipatan langkah ini.';
+      var parts = [];
+      if (state.formDirection !== 'down') parts.push('naik berikutnya ' + alarmMoney(state.formAsset, levels.up));
+      if (state.formDirection !== 'up' && levels.down > 0) parts.push('turun berikutnya ' + alarmMoney(state.formAsset, levels.down));
+      return 'Level ' + parts.join(' · ') + '.';
+    }
     var typed = parseTarget(state.formTarget);
     if (typed === null) return '';
     if (state.formAsset === 'usdidr') {
@@ -1143,8 +1321,8 @@
       return a.status === 'triggered' ? -1 : 1;
     });
     var html = '<div class="section-head alarm-head"><h2 class="section-title alarm-title">Alarm harga</h2><span class="category-pill">Notifikasi</span></div>' +
-      '<p class="alarm-desc">Pasang target harga dalam USD/Rupiah — ikut tombol mata uang di atas. ' +
-      'Khusus kurs USD/IDR, targetnya Rupiah per $1 (contoh: 19000). ' +
+      '<p class="alarm-desc">Pasang alarm target sekali, atau mode Notif tiap langkah (mis. BTC tiap 500). ' +
+      'Angka ikut tombol mata uang di atas; khusus kurs USD/IDR, target/langkah dalam Rupiah per $1. ' +
       'Selama ada alarm aktif, harga dicek sekitar tiap 45 detik di latar belakang ' +
       'tanpa notifikasi pantauan persisten — notifikasi hanya muncul saat target kena. ' +
       'Kalau kena, muncul banner di sini dan notifikasi di layar kunci.</p>' +
@@ -1157,11 +1335,25 @@
           '<div class="alarm-item-top">' + assetIconHtml(alarm.assetId, alarm.symbol, alarm.symbol, 44) +
           '<div class="alarm-item-main">' +
             '<p class="alarm-item-title">' + esc(alarm.symbol) + ' · ' +
-              (alarm.condition === 'above' ? 'Naik ke' : 'Turun ke') + ' ' + esc(alarmMoney(alarm.assetId, alarm.targetUsd)) +
+              (alarm.mode === 'step'
+                ? 'Notif tiap langkah ' + esc(alarmMoney(alarm.assetId, alarm.stepUsd)) + ' · ' +
+                  (alarm.direction === 'down' ? 'Turun saja' : alarm.direction === 'both' ? 'Naik + turun' : 'Naik saja')
+                : (alarm.condition === 'above' ? 'Naik ke' : 'Turun ke') + ' ' + esc(alarmMoney(alarm.assetId, alarm.targetUsd))) +
               (alarm.note ? ' <span class="note">· ' + esc(alarm.note) + '</span>' : '') + '</p>' +
-            '<p class="alarm-item-status">' + (alarm.status === 'triggered'
-              ? 'Kena ' + esc(fmtTime(alarm.triggeredAt)) + (alarm.triggeredPrice !== null && alarm.triggeredPrice !== undefined ? ' di harga ' + esc(alarmMoney(alarm.assetId, alarm.triggeredPrice)) : '')
-              : 'Aktif · dipasang ' + esc(fmtTime(alarm.createdAt))) + '</p>' +
+            '<p class="alarm-item-status">' + (alarm.mode === 'step'
+              ? (function () {
+                  var asset = assetById(alarm.assetId);
+                  var price = asset && asset.priceUsd !== null ? asset.priceUsd : alarm.lastPrice;
+                  var levels = nextStepLevels(alarm.assetId, alarm.stepUsd, price);
+                  var next = [];
+                  if (levels && alarm.direction !== 'down') next.push('naik ' + alarmMoney(alarm.assetId, levels.up));
+                  if (levels && alarm.direction !== 'up' && levels.down > 0) next.push('turun ' + alarmMoney(alarm.assetId, levels.down));
+                  return 'Aktif' + (next.length ? ' · level berikutnya ' + esc(next.join(' · ')) : '') +
+                    (alarm.lastStepAt ? ' · terakhir kena ' + esc(alarmMoney(alarm.assetId, alarm.lastStepLevel)) + ' ' + esc(fmtTime(alarm.lastStepAt)) : '');
+                })()
+              : alarm.status === 'triggered'
+                ? 'Kena ' + esc(fmtTime(alarm.triggeredAt)) + (alarm.triggeredPrice !== null && alarm.triggeredPrice !== undefined ? ' di harga ' + esc(alarmMoney(alarm.assetId, alarm.triggeredPrice)) : '')
+                : 'Aktif · dipasang ' + esc(fmtTime(alarm.createdAt))) + '</p>' +
           '</div></div>' +
           '<div class="alarm-actions">';
         if (alarm.status === 'triggered') {
@@ -1185,7 +1377,7 @@
     var formAssetData = assetById(state.formAsset);
     var options = ASSETS.map(function (a) {
       return '<option value="' + a.id + '"' + (state.formAsset === a.id ? ' selected' : '') + '>' +
-        esc(a.name) + ' (' + esc(a.symbol) + ')</option>';
+        esc(a.name) + ' (' + esc(a.symbol) + ')' + (a.id === 'usdidr' ? ' · Indonesia' : '') + '</option>';
     }).join('');
     var currentLine = '';
     if (formAssetData) {
@@ -1204,14 +1396,29 @@
       '<label for="alarm-asset">Aset</label>' +
       '<select id="alarm-asset">' + options + '</select>' +
       currentLine +
-      '<span class="field-label" id="alarm-condition-label">Kondisi</span>' +
-      '<div class="segmented" role="group" aria-labelledby="alarm-condition-label">' +
-        '<button type="button" class="seg-btn' + (state.formCondition === 'above' ? ' active' : '') + '" aria-pressed="' + (state.formCondition === 'above') + '" data-action="set-condition" data-value="above">▲ Naik menyentuh</button>' +
-        '<button type="button" class="seg-btn' + (state.formCondition === 'below' ? ' active' : '') + '" aria-pressed="' + (state.formCondition === 'below') + '" data-action="set-condition" data-value="below">▼ Turun menyentuh</button>' +
+      '<span class="field-label" id="alarm-mode-label">Mode alarm</span>' +
+      '<div class="segmented" role="group" aria-labelledby="alarm-mode-label">' +
+        '<button type="button" class="seg-btn' + (state.formMode === 'target' ? ' active' : '') + '" aria-pressed="' + (state.formMode === 'target') + '" data-action="set-mode" data-value="target">Alarm target</button>' +
+        '<button type="button" class="seg-btn' + (state.formMode === 'step' ? ' active' : '') + '" aria-pressed="' + (state.formMode === 'step') + '" data-action="set-mode" data-value="step">Notif tiap langkah</button>' +
       '</div>' +
-      '<label for="alarm-target">' + (formIsFx ? 'Kurs target (Rupiah per $1)' : 'Harga target (' + (state.currency === 'idr' ? 'Rupiah' : 'USD') + ')') + '</label>' +
-      '<input id="alarm-target" inputmode="decimal" placeholder="' + (formIsFx ? 'Contoh: 19000' : state.currency === 'idr' ? 'Contoh: 800000000' : 'Contoh: 50000') + '" value="' + esc(state.formTarget) + '">' +
-      '<p class="hint" id="target-hint">' + esc(hintText()) + '</p>' +
+      (state.formMode === 'step'
+        ? '<span class="field-label" id="alarm-direction-label">Arah notifikasi</span>' +
+          '<div class="segmented segmented-3" role="group" aria-labelledby="alarm-direction-label">' +
+            '<button type="button" class="seg-btn' + (state.formDirection === 'up' ? ' active' : '') + '" aria-pressed="' + (state.formDirection === 'up') + '" data-action="set-direction" data-value="up">▲ Naik saja</button>' +
+            '<button type="button" class="seg-btn' + (state.formDirection === 'down' ? ' active' : '') + '" aria-pressed="' + (state.formDirection === 'down') + '" data-action="set-direction" data-value="down">▼ Turun saja</button>' +
+            '<button type="button" class="seg-btn' + (state.formDirection === 'both' ? ' active' : '') + '" aria-pressed="' + (state.formDirection === 'both') + '" data-action="set-direction" data-value="both">Naik + turun</button>' +
+          '</div>' +
+          '<label for="alarm-step">Besar langkah (' + (formIsFx ? 'Rupiah per $1' : state.currency === 'idr' ? 'Rupiah' : 'USD') + ')</label>' +
+          '<input id="alarm-step" inputmode="decimal" placeholder="' + (formIsFx ? 'Contoh: 100' : state.currency === 'idr' ? 'Contoh: 1000000' : 'Contoh BTC: 500') + '" value="' + esc(state.formStep) + '">' +
+          '<p class="hint" id="target-hint">' + esc(hintText()) + '</p>'
+        : '<span class="field-label" id="alarm-condition-label">Kondisi</span>' +
+          '<div class="segmented" role="group" aria-labelledby="alarm-condition-label">' +
+            '<button type="button" class="seg-btn' + (state.formCondition === 'above' ? ' active' : '') + '" aria-pressed="' + (state.formCondition === 'above') + '" data-action="set-condition" data-value="above">▲ Naik menyentuh</button>' +
+            '<button type="button" class="seg-btn' + (state.formCondition === 'below' ? ' active' : '') + '" aria-pressed="' + (state.formCondition === 'below') + '" data-action="set-condition" data-value="below">▼ Turun menyentuh</button>' +
+          '</div>' +
+          '<label for="alarm-target">' + (formIsFx ? 'Kurs target (Rupiah per $1)' : 'Harga target (' + (state.currency === 'idr' ? 'Rupiah' : 'USD') + ')') + '</label>' +
+          '<input id="alarm-target" inputmode="decimal" placeholder="' + (formIsFx ? 'Contoh: 19000' : state.currency === 'idr' ? 'Contoh: 800000000' : 'Contoh: 50000') + '" value="' + esc(state.formTarget) + '">' +
+          '<p class="hint" id="target-hint">' + esc(hintText()) + '</p>') +
       '<label for="alarm-note">Catatan (boleh kosong)</label>' +
       '<input id="alarm-note" placeholder="Contoh: buat bahan poster" maxlength="80" value="' + esc(state.formNote) + '">' +
       (state.formError ? '<p class="form-error" role="alert">' + esc(state.formError) + '</p>' : '') +
@@ -1287,6 +1494,13 @@
     } else if (action === 'set-condition') {
       state.formCondition = el.getAttribute('data-value');
       render();
+    } else if (action === 'set-mode') {
+      state.formMode = el.getAttribute('data-value');
+      state.formError = null;
+      render();
+    } else if (action === 'set-direction') {
+      state.formDirection = el.getAttribute('data-value');
+      render();
     } else if (action === 'open-exact-settings' || action === 'open-battery-settings' || action === 'open-app-settings') {
       var monitor = capacitorPlugin('PlengerMonitor');
       var method = action === 'open-exact-settings' ? 'openExactAlarmSettings'
@@ -1299,7 +1513,9 @@
       }
     } else if (action === 'cancel-edit') {
       state.editingId = null;
+      state.formMode = 'target';
       state.formTarget = '';
+      state.formStep = '';
       state.formNote = '';
       state.formError = null;
       render();
@@ -1309,8 +1525,9 @@
   document.addEventListener('input', function (e) {
     var t = e.target;
     if (!t || !t.id) return;
-    if (t.id === 'alarm-target') {
-      state.formTarget = t.value;
+    if (t.id === 'alarm-target' || t.id === 'alarm-step') {
+      if (t.id === 'alarm-target') state.formTarget = t.value;
+      else state.formStep = t.value;
       var hint = document.getElementById('target-hint');
       if (hint) hint.textContent = hintText();
     } else if (t.id === 'alarm-note') {
