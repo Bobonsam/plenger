@@ -15,6 +15,8 @@ public class BootReceiver extends BroadcastReceiver {
             return;
         }
         Context appContext = context.getApplicationContext();
+        // Ringkasan 4 jam selalu dipulihkan sesudah reboot/update.
+        PriceAlarmScheduler.ensureSummaryScheduled(appContext);
         if (PriceAlarmChecker.hasActiveAlarms(appContext)) {
             PriceAlarmScheduler.scheduleNext(appContext, 5_000L);
         }

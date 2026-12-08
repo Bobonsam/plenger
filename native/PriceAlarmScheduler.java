@@ -4,6 +4,7 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -23,7 +24,12 @@ import android.provider.Settings;
 public final class PriceAlarmScheduler {
 
     public static final long INTERVAL_MS = 45_000L;
+    /** Ringkasan harga ETH/SOL/BNB/HYPE/XRP tiap 4 jam. */
+    public static final long SUMMARY_INTERVAL_MS = 4L * 60L * 60L * 1000L;
     private static final int REQUEST_CODE = 41002;
+    private static final int SUMMARY_REQUEST_CODE = 41003;
+    private static final String PREFS_NAME = "CapacitorStorage";
+    private static final String SUMMARY_NEXT_KEY = "plenger-summary-next-at";
 
     private PriceAlarmScheduler() {}
 
@@ -68,6 +74,71 @@ public final class PriceAlarmScheduler {
             am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
         }
         return false;
+    }
+
+    private static PendingIntent summaryPendingIntent(Context context) {
+        Intent intent = new Intent(context, CoinSummaryReceiver.class);
+        intent.setAction("id.bobonsam.plenger.COIN_SUMMARY");
+        return PendingIntent.getBroadcast(
+            context, SUMMARY_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void setSummaryAlarm(Context context, long triggerAt) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = summaryPendingIntent(context);
+        if (canScheduleExactAlarms(context)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            // Fallback jujur tanpa izin exact: tetap terjadwal, bisa tertunda.
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+        } else {
+            am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+        }
+    }
+
+    /** Waktu ringkasan berikutnya (epoch ms), 0 bila belum pernah dijadwalkan. */
+    public static long summaryNextAt(Context context) {
+        SharedPreferences prefs =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getLong(SUMMARY_NEXT_KEY, 0L);
+    }
+
+    /**
+     * Pastikan rantai ringkasan 4 jam hidup tanpa menggeser jadwal yang
+     * sudah ada: aplikasi dibuka berulang kali tidak mereset hitungan.
+     * Pertama kali: ringkasan pertama 4 jam lagi. Jadwal yang terlewat
+     * (mis. HP mati/reboot): kirim sekitar 1 menit lagi, lalu berantai.
+     */
+    public static long ensureSummaryScheduled(Context context) {
+        long now = System.currentTimeMillis();
+        long next = summaryNextAt(context);
+        long triggerAt;
+        if (next > now) {
+            triggerAt = next;
+        } else if (next == 0L) {
+            triggerAt = now + SUMMARY_INTERVAL_MS;
+        } else {
+            triggerAt = now + 60_000L;
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(SUMMARY_NEXT_KEY, triggerAt).apply();
+        setSummaryAlarm(context, triggerAt);
+        return triggerAt;
+    }
+
+    /** Jadwalkan ringkasan berikutnya tepat 4 jam dari sekarang. */
+    public static long scheduleNextSummary(Context context) {
+        long triggerAt = System.currentTimeMillis() + SUMMARY_INTERVAL_MS;
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(SUMMARY_NEXT_KEY, triggerAt).apply();
+        setSummaryAlarm(context, triggerAt);
+        return triggerAt;
     }
 
     public static void cancel(Context context) {

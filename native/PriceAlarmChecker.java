@@ -41,6 +41,14 @@ public final class PriceAlarmChecker {
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String PREFS_KEY = "plenger-alarms-native";
     private static final String ALARM_CHANNEL = "plenger_alarms";
+    private static final String SUMMARY_CHANNEL = "plenger_summary";
+    private static final int SUMMARY_NOTIFICATION_ID = 41004;
+    private static final String[] SUMMARY_IDS = {
+        "ethereum", "solana", "binancecoin", "hyperliquid", "ripple"
+    };
+    private static final String[] SUMMARY_SYMBOLS = {
+        "ETH", "SOL", "BNB", "HYPE", "XRP"
+    };
     private static final int OLD_MONITOR_NOTIFICATION_ID = 41001;
     private static final int ACCENT = 0xFFB44DFF;
 
@@ -67,6 +75,32 @@ public final class PriceAlarmChecker {
         return new PriceAlarmChecker(context).hasActiveAlarms();
     }
 
+    /**
+     * Ringkasan harga ETH/SOL/BNB/HYPE/XRP dalam SATU notifikasi.
+     * Hanya dikirim bila kelima harga berhasil diambil — tidak ada
+     * angka karangan/parsial. Return true bila notifikasi terkirim.
+     */
+    public static boolean sendCoinSummary(Context context) {
+        PriceAlarmChecker checker = new PriceAlarmChecker(context);
+        try {
+            Map<String, Double> prices = new HashMap<>();
+            List<String> ids = new ArrayList<>();
+            for (String id : SUMMARY_IDS) ids.add(id);
+            checker.fetchCrypto(ids, prices);
+            StringBuilder body = new StringBuilder();
+            for (int i = 0; i < SUMMARY_IDS.length; i++) {
+                Double price = prices.get(SUMMARY_IDS[i]);
+                if (price == null || Double.isNaN(price) || price <= 0) return false;
+                if (body.length() > 0) body.append(" · ");
+                body.append(SUMMARY_SYMBOLS[i]).append(" ").append(checker.fmtUsd(price));
+            }
+            checker.notifyCoinSummary(body.toString());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /* ================= Channel + notifikasi alarm saja ================= */
 
     private void createAlarmChannel() {
@@ -85,6 +119,35 @@ public final class PriceAlarmChecker {
         alarm.enableLights(true);
         alarm.setLightColor(ACCENT);
         nm.createNotificationChannel(alarm);
+    }
+
+    private void createSummaryChannel() {
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationChannel summary = new NotificationChannel(
+            SUMMARY_CHANNEL, "Ringkasan Harga Plenger",
+            NotificationManager.IMPORTANCE_DEFAULT);
+        summary.setDescription("Ringkasan harga ETH, SOL, BNB, HYPE, XRP tiap 4 jam.");
+        summary.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(summary);
+    }
+
+    private void notifyCoinSummary(String body) {
+        createSummaryChannel();
+        Notification notification = new NotificationCompat.Builder(context, SUMMARY_CHANNEL)
+            .setSmallIcon(smallIconRes())
+            .setColor(ACCENT)
+            .setContentTitle("Ringkasan harga koin")
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent())
+            .build();
+        NotificationManager nm =
+            (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(SUMMARY_NOTIFICATION_ID, notification);
     }
 
     private int smallIconRes() {
@@ -138,13 +201,11 @@ public final class PriceAlarmChecker {
         try {
             String assetId = alarm.optString("assetId", "");
             String symbol = alarm.optString("symbol", assetId);
-            double step = alarm.optDouble("stepUsd", Double.NaN);
             String note = alarm.isNull("note") ? "" : alarm.optString("note", "");
             String title = "🔔 " + symbol
                 + ("up".equals(direction) ? " naik melewati " : " turun melewati ")
                 + alarmMoney(assetId, level);
             String body = "Harga sekarang " + alarmMoney(assetId, price)
-                + " · langkah " + alarmMoney(assetId, step)
                 + (crossedCount > 1 ? " · melewati " + crossedCount + " level sekaligus" : "")
                 + (note.isEmpty() ? "" : " — " + note);
             long id = alarm.optLong("id", 1);
@@ -405,7 +466,7 @@ public final class PriceAlarmChecker {
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(15000);
         conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("User-Agent", "Plenger/1.1.3 Android");
+        conn.setRequestProperty("User-Agent", "Plenger/1.2.4 Android");
         try {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) throw new Exception("HTTP " + code);

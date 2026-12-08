@@ -38,6 +38,8 @@ public class PlengerMonitorPlugin extends Plugin {
             (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null && !nm.areNotificationsEnabled()) notificationsAllowed = false;
         result.put("notificationsAllowed", notificationsAllowed);
+        result.put("summaryNextAt", PriceAlarmScheduler.summaryNextAt(context));
+        result.put("summaryIntervalMs", PriceAlarmScheduler.SUMMARY_INTERVAL_MS);
         return result;
     }
 
@@ -45,6 +47,7 @@ public class PlengerMonitorPlugin extends Plugin {
     public void start(PluginCall call) {
         try {
             Context context = getContext();
+            PriceAlarmScheduler.ensureSummaryScheduled(context);
             boolean exactUsed = PriceAlarmScheduler.scheduleNext(context, 1_000L);
             call.resolve(statusObject(context, exactUsed));
         } catch (Exception e) {
@@ -56,6 +59,9 @@ public class PlengerMonitorPlugin extends Plugin {
     public void stop(PluginCall call) {
         try {
             Context context = getContext();
+            // stop() hanya menghentikan rantai alarm BTC; ringkasan
+            // koin tiap 4 jam tetap jalan.
+            PriceAlarmScheduler.ensureSummaryScheduled(context);
             PriceAlarmScheduler.cancel(context);
             NotificationManager nm =
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
