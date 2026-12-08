@@ -84,3 +84,67 @@ for (const needle of [
 }
 
 console.log('test-step-alarm: semua skenario lolos');
+
+// ===== Preset BTC otomatis tiap $500 (v1.2.1) =====
+const pStart = app.indexOf('/* PRESET_BTC_LOGIC_START */');
+const pEnd = app.indexOf('/* PRESET_BTC_LOGIC_END */');
+assert.ok(pStart >= 0 && pEnd > pStart, 'penanda preset BTC tidak ditemukan');
+const { ensureBtcAutoPreset, btcAutoPreset } = new Function(
+  `${app.slice(pStart, pEnd)}\nreturn { ensureBtcAutoPreset, btcAutoPreset };`,
+)();
+
+// Tanpa alarm manual: preset langsung aktif sendiri.
+let alarms = [];
+let preset = ensureBtcAutoPreset(alarms, 1_700_000_000_000);
+assert.equal(alarms.length, 1);
+assert.equal(preset.status, 'active');
+assert.equal(preset.assetId, 'bitcoin');
+assert.equal(preset.stepUsd, 500);
+assert.equal(preset.direction, 'both');
+assert.equal(preset.mode, 'step');
+
+// Boot/update berulang tidak menduplikat preset.
+ensureBtcAutoPreset(alarms); ensureBtcAutoPreset(alarms);
+assert.equal(alarms.filter((a) => a.preset === 'btc-step-500').length, 1);
+
+// Koreksi final bobon: alarm manual dihapus. Migrasi loadAlarms hanya
+// mempertahankan preset; UI tidak punya form/jalan membuat alarm manual.
+assert.ok(app.includes("a.id === 500000500 || a.preset === 'btc-step-500'"),
+  'migrasi harus membuang alarm manual lama');
+for (const banned of ['Pasang alarm', 'alarm-form', 'submitAlarm', 'Notif tiap langkah</button>']) {
+  assert.ok(!app.includes(banned), `UI manual masih ada: ${banned}`);
+}
+assert.ok(app.includes('BTC otomatis tiap $500'), 'kartu preset hilang');
+assert.ok(app.includes('toggle-btc-preset'), 'saklar preset hilang');
+
+// Duplikat preset dari migrasi dibersihkan, state terbaru menang.
+alarms.push({ ...preset, lastPrice: 47100, stateUpdatedAt: 9999999999999 });
+ensureBtcAutoPreset(alarms);
+assert.equal(alarms.filter((a) => a.preset === 'btc-step-500').length, 1);
+assert.equal(btcAutoPreset(alarms).lastPrice, 47100);
+
+// Saklar off persisten: ensure tidak menghidupkan paksa.
+preset = btcAutoPreset(alarms);
+preset.status = 'off';
+ensureBtcAutoPreset(alarms);
+assert.equal(btcAutoPreset(alarms).status, 'off');
+
+// Preset aktif: inisialisasi diam-diam, lalu 47.500 -> 48.000, turun kena juga.
+alarms = [];
+preset = ensureBtcAutoPreset(alarms);
+const presetEvents = [];
+[47000, 47499, 47500, 48000, 47490, 47480, 46900].forEach((price, i) => {
+  const t = stepAlarmTransition(preset, price, 1_700_000_000_000 + i * 45_000);
+  if (t.event) presetEvents.push([t.event.direction, t.event.level]);
+});
+assert.deepEqual(presetEvents, [['up', 47500], ['up', 48000], ['down', 47500], ['down', 47000]]);
+
+// Osilasi preset tidak spam.
+alarms = []; preset = ensureBtcAutoPreset(alarms);
+let count = 0;
+[47000, 47510, 47490, 47520, 47480].forEach((price, i) => {
+  if (stepAlarmTransition(preset, price, 1_700_000_000_000 + i * 45_000).event) count++;
+});
+assert.equal(count, 1);
+
+console.log('test-preset-btc-500: semua skenario lolos');
