@@ -1,6 +1,6 @@
 name: Build APK
 
-# Build APK debug Plenger → GitHub Release v1.2.0.
+# Build APK debug Plenger → GitHub Release v1.2.1.
 # Jalan tiap push ke main + bisa dipicu manual (workflow_dispatch).
 # Tanpa secret apa pun (tanpa Firebase/Blaze): alarm latar belakang
 # memakai rantai exact alarm Android, tanpa notifikasi pantauan persisten.
@@ -151,20 +151,21 @@ jobs:
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
           file android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Release APK v1.2.0
+      - name: Release APK v1.2.1
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: Plenger v1.2.0 (APK)
+          tag_name: v1.2.1
+          name: Plenger v1.2.1 (APK)
           body: |
-            Plenger v1.2.0 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
+            Plenger v1.2.1 — pantau harga kripto, logam mulia, dan kurs USD/IDR.
             Ikon memakai logo Academy Plenger asli, UI gelap premium.
             Tab Belajar Academy Plenger offline: 4 kelas, roadmap 4 arc,
             rank, anti-scam/jurnal/komunitas, FAQ dan peringatan risiko.
             Loading masuk aplikasi dengan logo asli dan transisi halus.
             Ikon Rupiah memakai bendera Indonesia merah-putih.
-            Mode Notif tiap langkah: mis. BTC tiap 500, arah naik/turun/
-            keduanya, satu notifikasi ringkas per level yang dilewati.
+            BTC otomatis tiap $500 aktif sendiri sejak aplikasi dibuka
+            (naik/turun kelipatan $500, ada saklar di tab Alarm) — tanpa
+            isi form. Alarm manual dihapus: tab Alarm hanya preset ini.
             Detail emas/perak kini harga besar + grafik 7 hari + statistik
             1 jam/24 jam/7 hari dan tertinggi/terendah (data Yahoo lewat
             HTTP native, bebas CORS).
