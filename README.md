@@ -4,7 +4,7 @@ Pantau harga kripto, logam mulia, dan kurs dolar–rupiah — aplikasi Android
 buatan bobon (Academy Plenger). Satu halaman, Bahasa Indonesia, tanpa
 akun, tanpa kunci API.
 
-## Fitur v1
+## Fitur v1.1
 
 - **Harga live**: BTC, ETH, SOL, BNB, HYPE, XRP (CoinGecko), emas XAU dan
   perak XAG (spot, gold-api.com), kurs USD/IDR (Frankfurter).
@@ -19,17 +19,21 @@ akun, tanpa kunci API.
   kalau sumber gagal, tampil harga terakhir yang berhasil diambil + pesan
   kesalahan — **tidak ada angka yang dikarang**.
 
-## Status jujur (staging v1)
+## Status jujur (v1.1 — notif biasa tanpa Blaze)
 
-- **Alarm v1 HANYA dicek saat aplikasi terbuka** (tiap 60 detik) dan saat
-  aplikasi dibuka kembali. Kalau kena saat aplikasi terbuka, notifikasi
-  lokal langsung muncul di layar kunci (ikon Plenger + judul + isi).
-- **Belum ada push saat aplikasi tertutup.** Itu fase 2 (Firebase Cloud
-  Messaging) — watcher sudah disiapkan di `functions/`, langkahnya di
-  `FCM-SETUP.md`. Bobon yang mengerjakan langkah Firebase-nya sendiri
-  (butuh akun Google + paket Blaze, ~$0,10/bulan).
-- **Sengaja TIDAK ada polling background 15 menit** di v1 (perintah bobon).
-  Alarm latar belakang datang lewat FCM di fase 2, bukan lewat polling.
+- **Alarm bunyi juga saat aplikasi tidak dibuka**, memakai foreground
+  service Android biasa: selama ada alarm aktif, notifikasi kecil
+  "Plenger memantau harga" tampil terus dan harga dicek tiap 45 detik
+  langsung dari HP. Tanpa server, tanpa Firebase Blaze, tanpa kartu.
+- Kalau target kena: notifikasi prioritas tinggi di layar kunci
+  (ikon Plenger + judul + harga pemicu + catatan), banner amber di aplikasi.
+- **Trade-off**: baterai/data kepakai sedikit selama alarm aktif.
+  Xiaomi (dan OEM lain) dapat mematikan layanan latar belakang —
+  izinkan autostart + baterai tanpa batas untuk Plenger bila perlu.
+  Android 15 juga membatasi foreground service dataSync (±6 jam/24 jam).
+- FCM (`functions/` + `FCM-SETUP.md`) tetap opsi masa depan saja dan
+  **tidak aktif** di v1.1.
+- **Sengaja TIDAK ada polling background 15 menit** (perintah bobon).
 
 ## Sumber data
 
@@ -51,10 +55,12 @@ assets/icon.svg                    Logo AP Plenger (ungu #B44DFF di atas hitam)
 assets/favicon.svg                 Favicon (varian logo yang sama)
 assets/notification-icon.svg       Ikon kecil notifikasi (AP putih)
 capacitor.config.ts                appId id.bobonsam.plenger, webDir www
-package.json                       Capacitor 7 + local-notifications
-functions/                         Watcher FCM fase 2 (Cloud Functions, Node 20)
+package.json                       Capacitor 7 + local-notifications + preferences
+native/                            Plugin + foreground service pantauan alarm (Java)
+scripts/inject-android.mjs         Injeksi kode native ke android/ saat build
+functions/                         Watcher FCM opsi masa depan (tidak aktif)
 firebase.json                      Konfigurasi deploy functions
-FCM-SETUP.md                       Langkah Firebase yang bobon lakukan sendiri
+FCM-SETUP.md                       Opsi Firebase masa depan (tidak aktif di v1.1)
 .github/workflows/build-apk.yml    Build APK otomatis → GitHub Releases
 ```
 
@@ -67,7 +73,7 @@ Logo asli AP (JPG 1600×1600 buatan bobon) adalah sumber desain
 ### Otomatis (GitHub Actions)
 
 Setiap push ke `main` + tombol manual: build APK debug → Release
-`v1.0.0` dengan `app-debug.apk`. Unduh di tab **Releases** repo ini.
+`v1.1.0` dengan `app-debug.apk`. Unduh di tab **Releases** repo ini.
 
 ### Lokal
 
@@ -76,19 +82,20 @@ npm install
 npm run sync:web        # salin file web ke www/
 npx cap add android     # sekali saja (butuh Android SDK)
 npx cap sync android
+node scripts/inject-android.mjs   # plugin + foreground service + manifest
 cd android && ./gradlew assembleDebug
 # APK: android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Butuh: Node 20+, Java 17, Android SDK (API 35).
+Butuh: Node 20+, Java 21, Android SDK (API 35).
 
 ## Keamanan
 
 - Tidak ada kunci API, token, atau kredensial apa pun di repo ini.
 - `google-services.json` dan service-account key **dilarang masuk repo**
   (sudah ditutup `.gitignore`).
-- Alarm tersimpan lokal di perangkat (localStorage) di v1; di fase 2
-  alarm tersimpan di Firestore milik project Firebase bobon sendiri.
+- Alarm tersimpan lokal di perangkat (localStorage + salinan
+  SharedPreferences untuk service native). Tidak ada server.
 
 ## Bukan saran keuangan
 

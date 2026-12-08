@@ -158,6 +158,71 @@
 
   function saveAlarms() {
     try { window.localStorage.setItem(ALARMS_KEY, JSON.stringify(state.alarms)); } catch (e) { /* abaikan */ }
+    syncNativeAlarms();
+  }
+
+  /* ===== Pantauan latar belakang (foreground service, tanpa Blaze) =====
+   * JS menyalin alarm ke @capacitor/preferences (SharedPreferences
+   * "CapacitorStorage", key di bawah) supaya service native bisa membacanya
+   * saat aplikasi tidak dibuka. Service menandai alarm yang kena sebagai
+   * triggered di salinan itu; JS membacanya kembali saat boot/resume agar
+   * banner/list konsisten dan alarm tidak bunyi berulang. */
+  var NATIVE_ALARMS_KEY = 'plenger-alarms-native';
+
+  function capacitorPlugin(name) {
+    try {
+      var cap = window.Capacitor;
+      return (cap && cap.Plugins && cap.Plugins[name]) || null;
+    } catch (e) { return null; }
+  }
+
+  /** Salin alarm ke native + nyalakan/matikan service sesuai alarm aktif. */
+  function syncNativeAlarms() {
+    var prefs = capacitorPlugin('Preferences');
+    if (!prefs || typeof prefs.set !== 'function') return;
+    prefs.set({ key: NATIVE_ALARMS_KEY, value: JSON.stringify(state.alarms) })
+      .then(function () { updateMonitorService(); })
+      .catch(function () { /* abaikan — alarm lokal tetap jalan */ });
+  }
+
+  function updateMonitorService() {
+    var monitor = capacitorPlugin('PlengerMonitor');
+    if (!monitor) return;
+    var hasActive = state.alarms.some(function (a) { return a.status === 'active'; });
+    try {
+      var result = hasActive ? monitor.start() : monitor.stop();
+      if (result && typeof result.catch === 'function') result.catch(function () { /* abaikan */ });
+    } catch (e) { /* abaikan */ }
+  }
+
+  /** Baca kembali status triggered dari salinan native (boot/resume). */
+  function mergeNativeAlarms() {
+    var prefs = capacitorPlugin('Preferences');
+    if (!prefs || typeof prefs.get !== 'function') { syncNativeAlarms(); return; }
+    prefs.get({ key: NATIVE_ALARMS_KEY }).then(function (result) {
+      var nativeAlarms = [];
+      try {
+        var parsed = result && result.value ? JSON.parse(result.value) : [];
+        if (Array.isArray(parsed)) nativeAlarms = parsed;
+      } catch (e) { nativeAlarms = []; }
+      var changed = false;
+      nativeAlarms.forEach(function (na) {
+        if (!na || na.status !== 'triggered') return;
+        var local = state.alarms.find(function (a) { return a.id === na.id; });
+        if (local && local.status === 'active') {
+          local.status = 'triggered';
+          local.triggeredAt = na.triggeredAt || local.triggeredAt;
+          local.triggeredPrice = (typeof na.triggeredPrice === 'number')
+            ? na.triggeredPrice : local.triggeredPrice;
+          changed = true;
+        }
+      });
+      if (changed) {
+        try { window.localStorage.setItem(ALARMS_KEY, JSON.stringify(state.alarms)); } catch (e) { /* abaikan */ }
+        render();
+      }
+      syncNativeAlarms();
+    }).catch(function () { syncNativeAlarms(); });
   }
 
   function loadCache() {
@@ -973,8 +1038,9 @@
     var html = '<h2 class="section-title alarm-title">Alarm harga</h2>' +
       '<p class="alarm-desc">Pasang target harga dalam USD/Rupiah — ikut tombol mata uang di atas. ' +
       'Khusus kurs USD/IDR, targetnya Rupiah per $1 (contoh: 19000). ' +
-      'Alarm dicek tiap kali aplikasi dibuka dan setiap 60 detik saat aplikasi terbuka — kalau kena, ' +
-      'muncul banner di sini dan notifikasi di layar kunci.</p>';
+      'Selama ada alarm aktif, pantauan latar belakang jalan terus (cek tiap 45 detik) dan ' +
+      'notifikasi kecil “Plenger memantau harga” tampil — alarm tetap bunyi walau aplikasi tidak dibuka. ' +
+      'Kalau kena, muncul banner di sini dan notifikasi di layar kunci.</p>';
     if (sorted.length === 0) {
       html += '<p class="alarm-empty">Belum ada alarm. Contoh: kasih tahu aku kalau BTC naik menyentuh ' + esc(money(50000)) + '.</p>';
     } else {
@@ -1189,6 +1255,10 @@
   loadCache();
   render();
   ensureAlarmChannel();
+  mergeNativeAlarms();
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) mergeNativeAlarms();
+  });
   // Alarm dicek tiap kali aplikasi dibuka — termasuk terhadap harga cache terakhir.
   if (state.assets.length > 0) {
     var hitOnLoad = evaluateAlarms();
