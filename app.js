@@ -87,6 +87,54 @@
     return Number.isFinite(value) && value > 0 ? value : null;
   }
 
+  /* CALC_LOGIC_START */
+  /** Parse angka kalkulator ala Indonesia: "1.837.800", "0,01", "47.500", "100".
+   *  Boleh 0; negatif/kosong/rusak = null. */
+  function parseCalcNumber(raw) {
+    var s = String(raw === null || raw === undefined ? '' : raw).trim()
+      .replace(/\s/g, '').replace(/^Rp/i, '').replace(/^\$/, '');
+    if (!s) return null;
+    var normalized;
+    if (s.indexOf(',') !== -1) {
+      normalized = s.replace(/\./g, '').replace(',', '.');
+    } else if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+      normalized = s.replace(/\./g, '');
+    } else {
+      normalized = s;
+    }
+    var value = Number(normalized);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  /** Konversi USD<->Rupiah dengan kurs live (Rp per $1). Null bila kurs belum ada. */
+  function convertUsdIdr(amount, from, rate) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 ||
+        typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null;
+    return from === 'usd' ? amount * rate : amount / rate;
+  }
+  var TROY_OUNCE_GRAMS = 31.1034768;
+  /** Harga logam per gram dari spot USD/troy ons + kurs. idr null bila kurs belum ada. */
+  function metalPerGram(spotUsdPerOz, rate) {
+    if (typeof spotUsdPerOz !== 'number' || !Number.isFinite(spotUsdPerOz) || spotUsdPerOz <= 0) return null;
+    var usd = spotUsdPerOz / TROY_OUNCE_GRAMS;
+    return { usd: usd, idr: convertUsdIdr(usd, 'usd', rate) };
+  }
+  /** Nilai jumlah aset dalam USD + Rupiah dari harga live per unit. */
+  function assetValue(amount, priceUsd, rate) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 ||
+        typeof priceUsd !== 'number' || !Number.isFinite(priceUsd) || priceUsd <= 0) return null;
+    var usd = amount * priceUsd;
+    return { usd: usd, idr: convertUsdIdr(usd, 'usd', rate) };
+  }
+  /** Untung/rugi sederhana: (jual - beli) x jumlah + persen dari harga beli. */
+  function profitLoss(buy, sell, qty) {
+    if ([buy, sell, qty].some(function (v) {
+      return typeof v !== 'number' || !Number.isFinite(v) || v < 0;
+    }) || buy <= 0) return null;
+    var diff = sell - buy;
+    return { total: diff * qty, pct: (diff / buy) * 100, perUnit: diff };
+  }
+  /* CALC_LOGIC_END */
+
   /* ================= Data & konstanta ================= */
 
   var ASSETS = [
@@ -143,6 +191,14 @@
     alarms: [],
     monitorStatus: null,
     tab: 'harga',
+    calcUsd: '100',
+    calcIdr: '',
+    calcGrams: '1',
+    calcAsset: 'bitcoin',
+    calcAssetAmount: '0,01',
+    calcBuy: '47.000',
+    calcSell: '',
+    calcQty: '1',
     learnClass: 'crypto',
     learnArc: 0,
   };
@@ -1139,8 +1195,7 @@
       html += '<dl class="stats-grid">' + stats.map(function (s) {
         return '<div><dt>' + s[0] + '</dt><dd class="' + changeClass(s[1]) + '">' + fmtPct(s[1]) + '</dd></div>';
       }).join('') + '</dl>' +
-      '<div class="fx-foot"><p>Data per ' + esc(fmtTime(fx.asOf)) + '</p>' +
-      '<button type="button" class="btn-alarm" data-action="tab" data-value="alarm">Alarm BTC otomatis</button></div>';
+      '<div class="fx-foot"><p>Data per ' + esc(fmtTime(fx.asOf)) + '</p></div>';
     }
     return html + '</section>';
   }
@@ -1187,7 +1242,6 @@
           ? '<p class="detail-highlow">Tertinggi 24 jam: <strong>' + esc(money(asset.high24h)) + '</strong> · Terendah: <strong>' + esc(money(asset.low24h)) + '</strong></p>'
           : '') +
         '<p class="detail-asof">Data per ' + esc(fmtTime(asset.asOf)) + (asset.kind === 'metal' ? ' · harga spot per troy ons' : '') + '</p>' +
-        '<button type="button" class="btn-alarm" data-action="tab" data-value="alarm">Alarm BTC otomatis</button>' +
       '</div>';
     }
     return html + '</li>';
@@ -1227,16 +1281,132 @@
       '</div></div>';
   }
 
-  function alarmSectionHtml() {
-    // Koreksi final bobon: alarm otomatis saja, yang manual tidak ada.
-    // Tab Alarm hanya preset BTC tiap $500 + saklar.
-    var html = '<div class="section-head alarm-head"><h2 class="section-title alarm-title">Alarm harga</h2><span class="category-pill">Otomatis</span></div>' +
-      '<p class="alarm-desc">BTC otomatis tiap $500 sudah aktif sendiri — naik atau turun ' +
-      'melewati kelipatan $500 langsung notifikasi, tanpa isi form. Harga dicek sekitar ' +
-      'tiap 45 detik di latar belakang tanpa notifikasi pantauan persisten; ' +
-      'notifikasi hanya muncul saat level kena.</p>' +
-      btcPresetCardHtml() + monitorChecklistHtml();
-    return html;
+  /* ================= Alat (kalkulator, tanpa update konten) ================= */
+
+  function calcField(label, id, value, placeholder) {
+    return '<label class="calc-field"><span>' + esc(label) + '</span>' +
+      '<input type="text" inputmode="decimal" autocomplete="off" id="' + id + '"' +
+      ' data-calc="' + id + '" value="' + esc(value) + '" placeholder="' + esc(placeholder || '') + '"></label>';
+  }
+
+  function calcResults() {
+    var rate = usdIdrRate();
+    var noLive = 'Harga live belum tersedia — ketuk Perbarui di tab Harga ya bon.';
+    var out = {};
+
+    var usdAmt = parseCalcNumber(state.calcUsd);
+    var idrFromUsd = usdAmt === null ? null : convertUsdIdr(usdAmt, 'usd', rate);
+    out.fx = rate === null ? noLive
+      : (usdAmt === null ? 'Isi jumlahnya dulu ya bon.'
+        : '$' + usdFmt(usdAmt % 1 ? 2 : 0).format(usdAmt) + ' = ' + fmtIdr(idrFromUsd) +
+          '  ·  kurs $1 = ' + fmtIdr(rate));
+
+    var grams = parseCalcNumber(state.calcGrams);
+    [['gold', 'Emas XAU'], ['silver', 'Perak XAG']].forEach(function (pair) {
+      var asset = assetById(pair[0]);
+      var per = asset ? metalPerGram(asset.priceUsd, rate) : null;
+      if (!per || grams === null) {
+        out[pair[0]] = !per ? noLive : 'Isi jumlah gramnya dulu ya bon.';
+      } else {
+        out[pair[0]] = pair[1] + ' per gram: ' + fmtUsd(per.usd) +
+          (per.idr !== null ? ' · ' + fmtIdr(per.idr) : ' · Rupiah menunggu kurs') +
+          (grams !== 1 ? ' — ' + String(state.calcGrams) + ' gram = ' + fmtUsd(per.usd * grams) +
+            (per.idr !== null ? ' · ' + fmtIdr(per.idr * grams) : '') : '');
+      }
+    });
+
+    var calcAsset = assetById(state.calcAsset);
+    var amount = parseCalcNumber(state.calcAssetAmount);
+    var val = calcAsset ? assetValue(amount, calcAsset.priceUsd, rate) : null;
+    out.asset = !calcAsset || calcAsset.priceUsd === null ? noLive
+      : (amount === null ? 'Isi jumlahnya dulu ya bon.'
+        : String(state.calcAssetAmount) + ' ' + calcAsset.symbol + ' = ' + fmtUsd(val.usd) +
+          (val.idr !== null ? ' · ' + fmtIdr(val.idr) : ' · Rupiah menunggu kurs') +
+          '  (harga ' + fmtUsd(calcAsset.priceUsd) + (calcAsset.kind === 'metal' ? '/troy ons' : '') + ')');
+
+    var buy = parseCalcNumber(state.calcBuy);
+    var sell = parseCalcNumber(state.calcSell);
+    var btc = assetById('bitcoin');
+    var sellUsed = sell !== null ? sell : (btc ? btc.priceUsd : null);
+    var qty = parseCalcNumber(state.calcQty);
+    var pl = (buy === null || sellUsed === null || qty === null)
+      ? null : profitLoss(buy, sellUsed, qty);
+    if (!pl) {
+      out.pl = sellUsed === null && sell === null ? noLive : 'Isi harga beli, harga jual, dan jumlahnya dulu ya bon.';
+      out.plClass = 'flat';
+    } else {
+      var idrTotal = convertUsdIdr(Math.abs(pl.total), 'usd', rate);
+      out.pl = (pl.total >= 0 ? 'Untung ' : 'Rugi ') + fmtUsd(Math.abs(pl.total)) +
+        (idrTotal !== null ? ' · ' + fmtIdr(idrTotal) : '') +
+        ' (' + fmtPct(pl.pct) + ')' +
+        (sell === null ? ' — harga jual memakai BTC sekarang ' + fmtUsd(sellUsed) : '');
+      out.plClass = pl.total >= 0 ? 'up' : 'down';
+    }
+    return out;
+  }
+
+  function updateCalcResults() {
+    var r = calcResults();
+    var set = function (id, text, cls) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text;
+      if (cls) el.className = 'calc-result ' + cls;
+    };
+    set('calc-fx-result', r.fx);
+    set('calc-gold-result', r.gold);
+    set('calc-silver-result', r.silver);
+    set('calc-asset-result', r.asset);
+    set('calc-pl-result', r.pl, r.plClass);
+  }
+
+  function alatHtml() {
+    var r = calcResults();
+    var rate = usdIdrRate();
+    var idrValue = state.calcIdr;
+    if (idrValue === '' && rate !== null) {
+      var usdAmt = parseCalcNumber(state.calcUsd);
+      var conv = usdAmt === null ? null : convertUsdIdr(usdAmt, 'usd', rate);
+      if (conv !== null) idrValue = String(Math.round(conv));
+    }
+    var assetOptions = ASSETS.filter(function (a) { return a.kind !== 'fx'; })
+      .map(function (a) {
+        return '<option value="' + a.id + '"' + (a.id === state.calcAsset ? ' selected' : '') + '>' +
+          esc(a.name) + ' (' + esc(a.symbol) + ')</option>';
+      }).join('');
+    return '<div class="section-head"><h2 class="section-title">Alat hitung</h2><span class="category-pill">Kalkulator</span></div>' +
+      '<p class="learn-intro">Hitungan cepat memakai harga live yang sama dengan tab Harga. ' +
+      'Angka boleh ditulis ala Indonesia, contoh 1.500.000 atau 0,01.</p>' +
+
+      '<section class="calc-card" aria-label="Konversi dolar rupiah">' +
+        '<h3>' + indonesiaFlagHtml('indonesia-flag-calc') + ' Dolar ↔ Rupiah</h3>' +
+        '<div class="calc-grid">' +
+          calcField('USD ($)', 'calcUsd', state.calcUsd, '100') +
+          calcField('Rupiah (Rp)', 'calcIdr', idrValue, '1.500.000') +
+        '</div><p class="calc-result" id="calc-fx-result">' + esc(r.fx) + '</p></section>' +
+
+      '<section class="calc-card" aria-label="Emas dan perak per gram">' +
+        '<h3>🥇 Emas &amp; perak per gram</h3>' +
+        '<div class="calc-grid">' + calcField('Jumlah (gram)', 'calcGrams', state.calcGrams, '1') + '</div>' +
+        '<p class="calc-result" id="calc-gold-result">' + esc(r.gold) + '</p>' +
+        '<p class="calc-result" id="calc-silver-result">' + esc(r.silver) + '</p>' +
+        '<p class="calc-note">Dari harga spot per troy ons (31,1034768 gram) + kurs live.</p></section>' +
+
+      '<section class="calc-card" aria-label="Konversi jumlah aset">' +
+        '<h3>🪙 Jumlah aset jadi uang</h3>' +
+        '<div class="calc-grid">' +
+          '<label class="calc-field"><span>Aset</span><select id="calcAsset" data-calc="calcAsset">' + assetOptions + '</select></label>' +
+          calcField('Jumlah', 'calcAssetAmount', state.calcAssetAmount, '0,01') +
+        '</div><p class="calc-result" id="calc-asset-result">' + esc(r.asset) + '</p></section>' +
+
+      '<section class="calc-card" aria-label="Hitung untung rugi">' +
+        '<h3>📈 Untung / rugi sederhana</h3>' +
+        '<div class="calc-grid">' +
+          calcField('Harga beli (USD)', 'calcBuy', state.calcBuy, '47.000') +
+          calcField('Harga sekarang/jual (USD)', 'calcSell', state.calcSell, 'kosong = BTC sekarang') +
+          calcField('Jumlah', 'calcQty', state.calcQty, '1') +
+        '</div><p class="calc-result ' + r.plClass + '" id="calc-pl-result">' + esc(r.pl) + '</p>' +
+        '<p class="calc-note">Belum termasuk fee/slippage ya bon.</p></section>';
   }
 
   /* ================= Belajar (Academy Plenger, offline) ================= */
@@ -1347,13 +1517,13 @@
       app.innerHTML = learnHtml() + footer;
       return;
     }
-    if (state.tab === 'alarm') {
-      app.innerHTML = triggeredBannerHtml() + alarmSectionHtml() + footer;
+    if (state.tab === 'alat') {
+      app.innerHTML = alatHtml() + footer;
       return;
     }
     var crypto = state.assets.filter(function (a) { return a.kind === 'crypto'; });
     var metals = state.assets.filter(function (a) { return a.kind === 'metal'; });
-    var html = heroHtml() + triggeredBannerHtml();
+    var html = heroHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
     if (state.refreshError) {
       html += '<p class="notice-amber" role="alert">' + esc(state.refreshError) + '</p>';
     }
@@ -1375,6 +1545,28 @@
   }
 
   /* ================= Events (delegasi — tahan re-render) ================= */
+
+  document.addEventListener('input', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-calc]') : null;
+    if (!el) return;
+    var key = el.getAttribute('data-calc');
+    state[key] = el.value;
+    var rate = usdIdrRate();
+    if (key === 'calcUsd' && rate !== null) {
+      var amt = parseCalcNumber(el.value);
+      var conv = amt === null ? null : convertUsdIdr(amt, 'usd', rate);
+      state.calcIdr = conv === null ? '' : String(Math.round(conv));
+      var idrEl = document.getElementById('calcIdr');
+      if (idrEl) idrEl.value = state.calcIdr;
+    } else if (key === 'calcIdr' && rate !== null) {
+      var amtIdr = parseCalcNumber(el.value);
+      var convUsd = amtIdr === null ? null : convertUsdIdr(amtIdr, 'idr', rate);
+      state.calcUsd = convUsd === null ? '' : String(Math.round(convUsd * 100) / 100);
+      var usdEl = document.getElementById('calcUsd');
+      if (usdEl) usdEl.value = state.calcUsd;
+    }
+    updateCalcResults();
+  });
 
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
