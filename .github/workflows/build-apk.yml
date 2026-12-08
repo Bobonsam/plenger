@@ -15,6 +15,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,6 +34,10 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+        # Paket "tools" sudah tidak ada di repositori SDK (obsolete) — default
+        # action ini (tools + platform-tools) membuat sdkmanager exit 1.
+        packages: platform-tools
 
       - name: Setup Gradle (fallback kalau gradle wrapper tidak ada)
         uses: gradle/actions/setup-gradle@v3
