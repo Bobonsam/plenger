@@ -988,7 +988,6 @@
       var title = '🔔 ' + alarm.symbol + (event.direction === 'up' ? ' naik melewati ' : ' turun melewati ') +
         alarmMoney(alarm.assetId, event.level);
       var body = 'Harga sekarang ' + alarmMoney(alarm.assetId, event.price) +
-        ' · langkah ' + alarmMoney(alarm.assetId, alarm.stepUsd) +
         (event.crossedCount > 1 ? ' · melewati ' + event.crossedCount + ' level sekaligus' : '') +
         (alarm.note ? ' — ' + alarm.note : '');
       LN.schedule({
