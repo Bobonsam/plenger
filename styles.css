@@ -1072,6 +1072,14 @@ body {
 }
 .currency-toggle .toggle-group { width: 100%; }
 .currency-toggle .toggle-btn { flex: 1; padding: 13px 16px; font-size: 16px; }
+.currency-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.currency-foot p { margin: 0; color: #a79fc0; font-size: 13px; }
 
 /* ---------- Kartu pasar (Market cap / CMC20 / Liquidations / Fear & Greed) ---------- */
 .market-cards {

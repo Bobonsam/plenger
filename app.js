@@ -666,7 +666,12 @@
       closes: points.map(function (p) { return p.close; }),
       lastClose: last,
       change1h: changeSince(3600, 5400),
-      change24h: changeSince(86400, 21600),
+      /* 24 jam: titik seri terdekat; bila celah pasar tutup terlalu lebar,
+         cadangan penutupan sebelumnya dari meta Yahoo. */
+      change24h: changeSince(86400, 21600) !== null
+        ? changeSince(86400, 21600)
+        : (typeof meta.previousClose === 'number' && meta.previousClose > 0
+          ? ((last - meta.previousClose) / meta.previousClose) * 100 : null),
       change7d: first > 0 ? ((last - first) / first) * 100 : null,
       high24h: high24h,
       low24h: low24h,
@@ -676,17 +681,23 @@
   function fetchYahoo(symbol) {
     /* 7 hari interval 60 menit: cukup untuk chart + 1 jam/24 jam/7 hari
        + tertinggi/terendah 24 jam dalam satu respons. */
-    var path = '/v8/finance/chart/' + symbol + '?range=7d&interval=60m';
+    var path = '/v8/finance/chart/' + encodeURIComponent(symbol) + '?range=7d&interval=60m';
     var headers = { 'User-Agent': YAHOO_UA, accept: 'application/json' };
     var urls = [
       'https://query2.finance.yahoo.com' + path,
       'https://query1.finance.yahoo.com' + path,
     ];
+    /* Tiap host dicoba lewat HTTP native DAN fetch biasa: jalur native bisa
+       gagal sendiri (plugin/header) padahal fetch jalan, dan sebaliknya. */
     var attempt = function (i) {
       if (i >= urls.length) return Promise.reject(new Error('Yahoo Finance tidak terjangkau.'));
       var native = nativeHttpGetJson(urls[i], headers);
-      var request = native || fetchJson(urls[i], { 'User-Agent': YAHOO_UA });
-      return request.catch(function () { return attempt(i + 1); });
+      var first = native || fetchJson(urls[i], { 'User-Agent': YAHOO_UA });
+      return first.catch(function () {
+        if (!native) return attempt(i + 1);
+        return fetchJson(urls[i], { 'User-Agent': YAHOO_UA })
+          .catch(function () { return attempt(i + 1); });
+      });
     };
     return attempt(0).then(parseYahoo);
   }
@@ -725,8 +736,12 @@
               sparklineDates: [], asOf: asOf, image: null,
             };
           }).catch(function () {
-            // Yahoo gagal: perubahan "—", sparkline kosong — harga spot tetap tampil.
-            return {
+            /* Yahoo gagal total: persen 24 jam cadangan dari token logam
+               CoinGecko (PAX Gold / Kinesis Silver, harga mengikuti spot
+               logamnya) supaya persen tidak tampil "—". Harga tampil tetap
+               spot gold-api; yang dipinjam hanya persen perubahannya. */
+            var cgId = spec.code === 'XAU' ? 'pax-gold' : 'kinesis-silver';
+            var row = {
               id: spec.def.id, symbol: spec.def.symbol, name: spec.def.name, kind: 'metal',
               priceUsd: price,
               priceIdr: usdIdr ? price * usdIdr : null,
@@ -734,6 +749,14 @@
               high24h: null, low24h: null,
               sparkline: [], sparklineDates: [], asOf: asOf, image: null,
             };
+            return fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=' + cgId +
+              '&vs_currencies=usd&include_24hr_change=true')
+              .then(function (cg) {
+                var ch = cg && cg[cgId] ? cg[cgId].usd_24h_change : null;
+                if (typeof ch === 'number' && Number.isFinite(ch)) row.change24h = ch;
+                return row;
+              })
+              .catch(function () { return row; });
           });
         })
         .catch(function () { return null; });
@@ -1373,6 +1396,10 @@
       '<div class="toggle-group" role="group" aria-labelledby="currency-label">' +
         '<button type="button" class="toggle-btn' + (state.currency === 'usd' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'usd') + '" aria-label="Tampilkan harga dalam USD (dolar)" data-action="toggle-currency" data-value="usd">' + usaFlagHtml('usa-flag-toggle') + '<span>$ USD</span></button>' +
         '<button type="button" class="toggle-btn' + (state.currency === 'idr' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'idr') + '" aria-label="Tampilkan harga dalam Rupiah (IDR)" data-action="toggle-currency" data-value="idr">' + indonesiaFlagHtml('indonesia-flag-toggle') + '<span>Rp Rupiah</span></button>' +
+      '</div>' +
+      '<div class="currency-foot">' +
+        '<p>' + (state.fetchedAt ? 'Diperbarui ' + esc(fmtTime(state.fetchedAt)) : 'Mengambil harga…') + '</p>' +
+        '<button type="button" class="refresh-btn" data-action="refresh"' + (state.refreshing ? ' disabled' : '') + '>' + (state.refreshing ? 'Memperbarui…' : '↻ Perbarui') + '</button>' +
       '</div>' +
     '</section>';
   }
