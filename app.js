@@ -665,6 +665,11 @@
     return {
       closes: points.map(function (p) { return p.close; }),
       lastClose: last,
+      lastTime: lastPoint.t,
+      marketPrice: typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0
+        ? meta.regularMarketPrice : null,
+      marketTime: typeof meta.regularMarketTime === 'number' && meta.regularMarketTime > 0
+        ? meta.regularMarketTime : null,
       change1h: changeSince(3600, 5400),
       /* 24 jam: titik seri terdekat; bila celah pasar tutup terlalu lebar,
          cadangan penutupan sebelumnya dari meta Yahoo. */
@@ -809,8 +814,11 @@
     var isoDay = function (d) { return d.toISOString().slice(0, 10); };
     var start = new Date(now.getTime() - 45 * 86400000);
     var rangeUrl = 'https://api.frankfurter.dev/v1/' + isoDay(start) + '..' + isoDay(now) + '?base=USD&symbols=IDR';
-    var latestUrl = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR';
 
+    /* Riwayat chart: Frankfurter (kurs referensi harian ECB — terbit hari
+       kerja saja, jadi akhir pekan/Senin pagi titik terakhirnya Jumat lalu).
+       Kurs TAMPIL tidak boleh dari situ: harus real-time (arahan bobon
+       14 Des 2026), diambil dari sumber intraday di bawah. */
     var pointsPromise = fetchJson(rangeUrl).then(function (raw) {
       var rates = raw && raw.rates && typeof raw.rates === 'object' ? raw.rates : null;
       if (!rates) throw new Error('Respons Frankfurter kosong.');
@@ -821,55 +829,92 @@
         .sort(function (a, b) { return a.date.localeCompare(b.date); });
       if (points.length < 2) throw new Error('Riwayat Frankfurter terlalu pendek.');
       return points;
-    });
-
-    var latestPromise = fetchJson(latestUrl).then(function (raw) {
-      var rate = raw && raw.rates && typeof raw.rates.IDR === 'number' ? raw.rates.IDR : null;
-      var date = raw && typeof raw.date === 'string' ? raw.date : null;
-      if (!accept(rate)) throw new Error('Kurs terbaru Frankfurter ditolak validasi.');
-      return { rate: rate, date: date };
     }).catch(function () { return null; });
 
-    return Promise.all([pointsPromise.catch(function () { return null; }), latestPromise])
-      .then(function (results) {
-        var points = results[0];
-        var latest = results[1];
-        if (points && points.length >= 2) {
-          if (latest && latest.date) {
-            var last = points[points.length - 1];
-            if (latest.date > last.date) {
-              points.push({ date: latest.date, rate: latest.rate });
-            } else if (latest.date === last.date) {
-              points[points.length - 1] = { date: latest.date, rate: latest.rate };
-            }
-          }
-          var finalLast = points[points.length - 1];
-          var prev = points[points.length - 2];
-          if (!finalLast || !accept(finalLast.rate)) throw new Error('Kurs akhir Frankfurter ditolak validasi.');
-          return fxRow(
-            points,
-            finalLast.rate,
-            prev ? pctChange(prev.rate, finalLast.rate) : null,
-            changeSinceDays(points, 7),
-            latest && latest.date ? new Date(latest.date + 'T00:00:00Z').toISOString() : new Date(finalLast.date + 'T00:00:00Z').toISOString(),
-            now
-          );
-        }
-        // Frankfurter gagal total tapi kurs terbaru ada: tampilkan kurs tanpa chart.
-        if (latest) {
-          return fxRow(
-            [{ date: latest.date || isoDay(now), rate: latest.rate }],
-            latest.rate, null, null,
-            latest.date ? new Date(latest.date + 'T00:00:00Z').toISOString() : now.toISOString(),
-            now
-          );
-        }
-        // Frankfurter gagal tapi kurs tersirat CoinGecko ada: tampilkan tanpa chart.
-        if (impliedRate !== null && plausibleRate(impliedRate)) {
-          return fxRow([], impliedRate, null, null, now.toISOString(), now);
-        }
-        return null;
+    /* Kurs real-time berlapis:
+       1. Yahoo Finance USDIDR=X intraday (jalur native yang sama dengan logam)
+       2. exchangerate.fun (update per jam)
+       3. open.er-api.com (update harian, tapi tanggalnya hari berjalan)
+       4. Frankfurter latest (referensi ECB, cadangan terakhir) */
+    var livePromise = fetchYahoo('USDIDR=X').then(function (yh) {
+      var rate = yh.marketPrice || yh.lastClose;
+      var t = yh.marketTime || yh.lastTime;
+      if (!accept(rate)) throw new Error('Kurs Yahoo ditolak validasi.');
+      return { rate: rate, asOfMs: t ? t * 1000 : now.getTime(), change24h: yh.change24h };
+    }).catch(function () {
+      return fetchJson('https://api.exchangerate.fun/latest?base=USD').then(function (raw) {
+        var rate = raw && raw.rates && typeof raw.rates.IDR === 'number' ? raw.rates.IDR : null;
+        if (!accept(rate)) throw new Error('Kurs exchangerate.fun ditolak validasi.');
+        return {
+          rate: rate,
+          asOfMs: typeof raw.timestamp === 'number' ? raw.timestamp * 1000 : now.getTime(),
+          change24h: null,
+        };
       });
+    }).catch(function () {
+      return fetchJson('https://open.er-api.com/v6/latest/USD').then(function (raw) {
+        var rate = raw && raw.rates && typeof raw.rates.IDR === 'number' ? raw.rates.IDR : null;
+        if (!accept(rate)) throw new Error('Kurs er-api ditolak validasi.');
+        return {
+          rate: rate,
+          asOfMs: typeof raw.time_last_update_unix === 'number'
+            ? raw.time_last_update_unix * 1000 : now.getTime(),
+          change24h: null,
+        };
+      });
+    }).catch(function () {
+      return fetchJson('https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR').then(function (raw) {
+        var rate = raw && raw.rates && typeof raw.rates.IDR === 'number' ? raw.rates.IDR : null;
+        if (!accept(rate)) throw new Error('Kurs Frankfurter ditolak validasi.');
+        return {
+          rate: rate,
+          asOfMs: raw && typeof raw.date === 'string'
+            ? Date.parse(raw.date + 'T00:00:00Z') : now.getTime(),
+          change24h: null,
+        };
+      });
+    }).catch(function () { return null; });
+
+    return Promise.all([pointsPromise, livePromise]).then(function (results) {
+      var points = results[0];
+      var live = results[1];
+      if (live) {
+        var liveDate = isoDay(new Date(live.asOfMs));
+        var chart = points ? points.slice() : [];
+        var lastPoint = chart[chart.length - 1];
+        if (lastPoint && lastPoint.date === liveDate) {
+          chart[chart.length - 1] = { date: liveDate, rate: live.rate };
+        } else if (!lastPoint || liveDate > lastPoint.date) {
+          chart.push({ date: liveDate, rate: live.rate });
+        }
+        var prev = chart.length >= 2 ? chart[chart.length - 2] : null;
+        return fxRow(
+          chart,
+          live.rate,
+          live.change24h !== null && live.change24h !== undefined
+            ? live.change24h
+            : (prev ? pctChange(prev.rate, live.rate) : null),
+          chart.length >= 2 ? changeSinceDays(chart, 7) : null,
+          new Date(live.asOfMs).toISOString(),
+          now
+        );
+      }
+      if (points && points.length >= 2) {
+        var finalLast = points[points.length - 1];
+        var prevPoint = points[points.length - 2];
+        if (!accept(finalLast.rate)) throw new Error('Kurs akhir Frankfurter ditolak validasi.');
+        return fxRow(
+          points, finalLast.rate,
+          prevPoint ? pctChange(prevPoint.rate, finalLast.rate) : null,
+          changeSinceDays(points, 7),
+          new Date(finalLast.date + 'T00:00:00Z').toISOString(), now
+        );
+      }
+      if (impliedRate !== null && plausibleRate(impliedRate)) {
+        return fxRow([], impliedRate, null, null, now.toISOString(), now);
+      }
+      return null;
+    });
   }
 
 
