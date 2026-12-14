@@ -118,17 +118,17 @@ for (const [name, block] of receiverBlocks) {
 }
 writeFileSync(manifestPath, manifest);
 
-/* 4. Versi aplikasi 1.3.1 (versionCode 12) di build.gradle */
+/* 4. Versi aplikasi 1.3.2 (versionCode 13) di build.gradle */
 if (existsSync(buildGradlePath)) {
   let gradle = readFileSync(buildGradlePath, 'utf8');
   const before = gradle;
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 12');
-  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.3.1"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 13');
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.3.2"');
   if (gradle !== before) {
     writeFileSync(buildGradlePath, gradle);
-    console.log('build.gradle: versionCode 12, versionName 1.3.1');
-  } else if (gradle.includes('versionName "1.3.1"')) {
-    console.log('build.gradle: versi sudah 1.3.1 (idempotent)');
+    console.log('build.gradle: versionCode 13, versionName 1.3.2');
+  } else if (gradle.includes('versionName "1.3.2"')) {
+    console.log('build.gradle: versi sudah 1.3.2 (idempotent)');
   } else {
     fail('pola versionCode/versionName tidak ditemukan di app/build.gradle');
   }

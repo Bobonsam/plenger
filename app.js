@@ -1480,21 +1480,21 @@
         '</div><p class="calc-result" id="calc-fx-result">' + esc(r.fx) + '</p></section>' +
 
       '<section class="calc-card" aria-label="Emas dan perak per gram">' +
-        '<h3>🥇 Emas &amp; perak per gram</h3>' +
+        '<h3>Emas &amp; perak per gram</h3>' +
         '<div class="calc-grid">' + calcField('Jumlah (gram)', 'calcGrams', state.calcGrams, '1') + '</div>' +
         '<p class="calc-result" id="calc-gold-result">' + esc(r.gold) + '</p>' +
         '<p class="calc-result" id="calc-silver-result">' + esc(r.silver) + '</p>' +
         '<p class="calc-note">Dari harga spot per troy ons (31,1034768 gram) + kurs live.</p></section>' +
 
       '<section class="calc-card" aria-label="Konversi jumlah aset">' +
-        '<h3>🪙 Jumlah aset jadi uang</h3>' +
+        '<h3>Jumlah aset jadi uang</h3>' +
         '<div class="calc-grid">' +
           '<label class="calc-field"><span>Aset</span><select id="calcAsset" data-calc="calcAsset">' + assetOptions + '</select></label>' +
           calcField('Jumlah', 'calcAssetAmount', state.calcAssetAmount, '0,01') +
         '</div><p class="calc-result" id="calc-asset-result">' + esc(r.asset) + '</p></section>' +
 
       '<section class="calc-card" aria-label="Hitung untung rugi">' +
-        '<h3>📈 Untung / rugi sederhana</h3>' +
+        '<h3>Untung / rugi sederhana</h3>' +
         '<div class="calc-grid">' +
           calcField('Harga beli (USD)', 'calcBuy', state.calcBuy, '47.000') +
           calcField('Harga sekarang/jual (USD)', 'calcSell', state.calcSell, 'kosong = BTC sekarang') +
@@ -1505,25 +1505,25 @@
 
   /* ================= Belajar (Academy Plenger, offline) ================= */
   var LEARN_CLASSES = [
-    { id:'crypto', icon:'🪙', level:'LV. 01 — FONDASI', title:'Crypto & Blockchain',
+    { id:'crypto', level:'LV. 01 — FONDASI', title:'Crypto & Blockchain',
       short:'Dari “apa itu Bitcoin?” sampai bisa baca proyek dan jaga wallet sendiri.',
       tags:['Wallet','Spot','DYOR'],
       desc:'Kelas paling rame di Academy Plenger. Kamu akan paham cara kerja uang digital dari akarnya — bukan sekadar ikut-ikutan beli koin yang lagi viral.',
       points:['Bikin & amankan wallet (seed phrase = nyawa, jangan pernah dibagikan)','Bedakan Bitcoin, altcoin, stablecoin, dan memecoin','Baca whitepaper & cek proyek: DYOR sebelum beli apa pun','Spot trading dasar: limit order, candlestick, dan kapan TIDAK beli','Kenali scam: rug pull, phishing, dan airdrop palsu','Praktik garap testnet & free mint dengan wallet khusus'],
       link:'https://pintu.co.id/academy', linkLabel:'Materi belajar — Pintu Academy' },
-    { id:'forex', icon:'💹', level:'LV. 02 — TEKNIKAL', title:'Forex & Gold (XAUUSD)',
+    { id:'forex', level:'LV. 02 — TEKNIKAL', title:'Forex & Gold (XAUUSD)',
       short:'Baca candle, support–resistance, dan disiplin stop loss. Satu posisi, rencana jelas.',
       tags:['XAUUSD','H1','Stop Loss'],
       desc:'Fokus kami di gold (XAUUSD) timeframe H1. Pelajarannya keras soal disiplin: lot kecil, stop loss wajib, satu posisi saja dalam satu waktu.',
       points:['Candlestick & pola pin bar, engulfing, dan rejection','Support, resistance, dan area supply–demand','Aturan emas: SL wajib, lot kecil, satu posisi saja','Jurnal setiap entry: alasan masuk, hasil, dan pelajaran','Hindari revenge trading & overtrade saat emosi','Bedah setup bareng di grup sebelum eksekusi'],
       link:'https://blog.hsb.co.id/forex/rangkuman-cara-trading-dengan-support-dan-resistance/', linkLabel:'Materi belajar — HSB Investasi' },
-    { id:'saham', icon:'📊', level:'LV. 03 — FONDASI', title:'Saham',
+    { id:'saham', level:'LV. 03 — FONDASI', title:'Saham',
       short:'Fondasi pasar modal: baca laporan sederhana, bedakan investasi vs spekulasi.',
       tags:['Fundamental','Dividen','Jangka Panjang'],
       desc:'Fondasi pasar modal buat yang mau jalur lebih tenang dan jangka panjang. Bukan buat kaya mendadak — buat paham apa yang kamu pegang.',
       points:['Cara kerja bursa & membaca kode saham','Fundamental sederhana: laba, utang, dan dividen','Bedakan investasi, swing, dan spekulasi murni','Bangun watchlist & evaluasi berkala','Psikologi pasar: kenapa harga naik-turun karena berita','Strategi nabung saham bertahap sesuai kemampuan'],
       link:'https://academy-plenger.github.io/', linkLabel:'Academy Plenger versi web' },
-    { id:'airdrop', icon:'🪂', level:'LV. 04 — GARAPAN', title:'Airdrop Hunter',
+    { id:'airdrop', level:'LV. 04 — GARAPAN', title:'Airdrop Hunter',
       short:'Garap airdrop & free mint dengan aman: verifikasi dulu, jangan asal tanda tangan.',
       tags:['Testnet','Free Mint','Anti-Scam'],
       desc:'Berburu airdrop dan free mint itu seru — tapi juga ladang scam. Di kelas ini, verifikasi selalu jalan sebelum garap.',
@@ -1537,10 +1537,10 @@
     ['04','Arc Mandiri','Bikin rencana sendiri, evaluasi sendiri, bantu member baru. Kamu bukan murid lagi — kamu senpai.','https://academy-plenger.github.io/','Academy Plenger versi web']
   ];
   var LEARN_RANKS = [
-    ['🌱','Rank 1','Newbie Plenger','Baru masuk grup dan mulai Arc Fondasi. Misinya: paham istilah dasar, punya wallet yang aman, dan berani bertanya. Belum perlu modal sama sekali.'],
-    ['⚔️','Rank 2','Trader Magang','Sudah bisa baca candle dan trend sendiri. Misinya: latihan konsisten di simulasi, mulai jurnal trading, dan ikut bedah chart mingguan.'],
-    ['🔮','Rank 3','Analyst Plenger','Analisa mulai rapi dan punya rencana sebelum entry: area, SL, TP, dan alasan. Misinya: disiplin risiko dan evaluasi jurnal tiap minggu.'],
-    ['👑','Rank 4','Plenger Master','Mandiri, tenang, dan jadi tempat bertanya member baru. Bukan soal paling profit — soal paling disiplin dan paling bisa jaga diri dari scam & FOMO.']
+    ['','Rank 1','Newbie Plenger','Baru masuk grup dan mulai Arc Fondasi. Misinya: paham istilah dasar, punya wallet yang aman, dan berani bertanya. Belum perlu modal sama sekali.'],
+    ['','Rank 2','Trader Magang','Sudah bisa baca candle dan trend sendiri. Misinya: latihan konsisten di simulasi, mulai jurnal trading, dan ikut bedah chart mingguan.'],
+    ['','Rank 3','Analyst Plenger','Analisa mulai rapi dan punya rencana sebelum entry: area, SL, TP, dan alasan. Misinya: disiplin risiko dan evaluasi jurnal tiap minggu.'],
+    ['','Rank 4','Plenger Master','Mandiri, tenang, dan jadi tempat bertanya member baru. Bukan soal paling profit — soal paling disiplin dan paling bisa jaga diri dari scam & FOMO.']
   ];
   var LEARN_FAQ = [
     ['Saya benar-benar pemula, boleh gabung?','Boleh banget — justru Academy Plenger dibuat untuk pemula. Mulai dari Arc Fondasi, semua istilah dijelaskan pakai bahasa sehari-hari, tanpa jargon yang bikin pusing.'],
@@ -1562,12 +1562,12 @@
       '<p class="learn-intro">Ketuk kartu buat lihat kurikulumnya. Semua kelas mulai dari dasar banget — belum pernah trading pun aman.</p>' +
       '<div class="learn-grid">' + LEARN_CLASSES.map(function (c) {
         return '<button type="button" class="learn-card' + (c.id === active.id ? ' active' : '') + '" data-action="learn-class" data-id="' + c.id + '" aria-pressed="' + (c.id === active.id) + '">' +
-          '<span class="learn-icon" aria-hidden="true">' + c.icon + '</span><small>' + esc(c.level) + '</small>' +
+          '<small class="learn-level">' + esc(c.level) + '</small>' +
           '<strong>' + esc(c.title) + '</strong><span>' + esc(c.short) + '</span>' +
           '<span class="learn-tags">' + c.tags.map(function (t) { return '<i>' + esc(t) + '</i>'; }).join('') + '</span></button>';
       }).join('') + '</div>';
     html += '<section class="learn-detail" aria-label="Detail kelas ' + esc(active.title) + '">' +
-      '<p class="learn-kicker">' + esc(active.level) + '</p><h3>' + active.icon + ' ' + esc(active.title) + '</h3>' +
+      '<p class="learn-kicker">' + esc(active.level) + '</p><h3 class="learn-detail-title">' + esc(active.title) + '</h3>' +
       '<p>' + esc(active.desc) + '</p><ul>' + active.points.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' +
       '<a class="learn-link" href="' + esc(active.link) + '" target="_blank" rel="noopener noreferrer">' + esc(active.linkLabel) + ' ↗</a></section>';
     html += '<div class="section-head"><h2 class="section-title">Roadmap arc</h2><span class="category-pill">4 arc</span></div>' +
@@ -1581,14 +1581,14 @@
     html += '<div class="section-head"><h2 class="section-title">Sistem rank</h2><span class="category-pill">XP &amp; misi</span></div>' +
       '<p class="learn-intro">Belajar di sini kayak naik level di anime: ada XP, ada rank, ada misi.</p>' +
       '<div class="rank-list">' + LEARN_RANKS.map(function (r) {
-        return '<article class="rank-card"><span aria-hidden="true">' + r[0] + '</span><div><small>' + esc(r[1]) + '</small><h3>' + esc(r[2]) + '</h3><p>' + esc(r[3]) + '</p></div></article>';
+        return '<article class="rank-card"><img class="rank-logo" src="assets/logo-ap-original.jpg" alt="Logo Academy Plenger" width="44" height="44"><div><small>' + esc(r[1]) + '</small><h3>' + esc(r[2]) + '</h3><p>' + esc(r[3]) + '</p></div></article>';
       }).join('') + '</div>';
     html += '<div class="section-head"><h2 class="section-title">Kecil, rapat, nggak jualan mimpi</h2></div>' +
       '<div class="learn-values">' +
-      '<article><h3>🛡️ Anti-Scam Dulu</h3><p>Setiap proyek dan airdrop kami verifikasi bareng dulu: cek kontrak, cek komunitas, cek risikonya. Yang mencurigakan? Skip, titik.</p></article>' +
-      '<article><h3>📓 Jurnal &amp; Evaluasi</h3><p>Semua entry dicatat dan dievaluasi. Salah itu wajar — yang nggak wajar itu nggak belajar dari kesalahannya.</p></article>' +
-      '<article><h3>🤝 Komunitas Kecil</h3><p>Grupnya rapat dan saling kenal. Tanya apa pun nggak bakal diketawain — semua orang pernah jadi pemula di sini.</p></article></div>';
-    html += '<p class="learn-risk">⚠️ Ingat selalu: trading crypto, forex, dan saham itu berisiko tinggi — harga bisa turun drastis dan uang bisa hilang. Academy Plenger adalah komunitas belajar, bukan penasihat keuangan dan tidak pernah menjanjikan profit. Jangan pernah pakai uang kebutuhan hidup, jangan FOMO, dan selalu riset sendiri (DYOR).</p>';
+      '<article><h3>Anti-Scam Dulu</h3><p>Setiap proyek dan airdrop kami verifikasi bareng dulu: cek kontrak, cek komunitas, cek risikonya. Yang mencurigakan? Skip, titik.</p></article>' +
+      '<article><h3>Jurnal &amp; Evaluasi</h3><p>Semua entry dicatat dan dievaluasi. Salah itu wajar — yang nggak wajar itu nggak belajar dari kesalahannya.</p></article>' +
+      '<article><h3>Komunitas Kecil</h3><p>Grupnya rapat dan saling kenal. Tanya apa pun nggak bakal diketawain — semua orang pernah jadi pemula di sini.</p></article></div>';
+    html += '<p class="learn-risk">Ingat selalu: trading crypto, forex, dan saham itu berisiko tinggi — harga bisa turun drastis dan uang bisa hilang. Academy Plenger adalah komunitas belajar, bukan penasihat keuangan dan tidak pernah menjanjikan profit. Jangan pernah pakai uang kebutuhan hidup, jangan FOMO, dan selalu riset sendiri (DYOR).</p>';
     html += '<div class="section-head"><h2 class="section-title">Sering ditanyakan</h2></div><div class="faq-list">' +
       LEARN_FAQ.map(function (f) { return '<details><summary>' + esc(f[0]) + '</summary><p>' + esc(f[1]) + '</p></details>'; }).join('') + '</div>';
     html += '<section class="learn-cta"><h3>Siap mulai Arc pertamamu?</h3><p>Masuk grup WhatsApp Academy Plenger, kenalan dulu, lalu mulai dari Arc Fondasi. Gratis, santai, dan nggak ada paksaan garap apa pun.</p>' +
@@ -1604,9 +1604,47 @@
      Cloudflare, TIDAK di APK/repo. */
   var CHAT_PROXY_URL = 'https://plenger-chat.bangbobon84.workers.dev';
   var CHAT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+  /* Bot dibatasi seputar APK Academy Plenger saja (perintah bobon
+     14 Des 2026: "botnya biar di seputar apk academy aja"). */
   var CHAT_SYSTEM = 'Kamu asisten ramah di aplikasi Plenger (Academy Plenger). ' +
-    'Jawab bebas soal apa saja dalam Bahasa Indonesia yang santai dan jelas. ' +
+    'Fokusmu HANYA seputar aplikasi Academy Plenger: fitur aplikasi (tab Harga, Belajar, AI, Alat), ' +
+    'harga aset yang tampil di aplikasi, dan belajar crypto/trading dari materi Academy. ' +
+    'Jawab dalam Bahasa Indonesia yang santai dan jelas, bersih seperti chat biasa. ' +
+    'Kalau ditanya hal di luar itu (misalnya resep masakan, gosip, tugas sekolah, politik, atau topik umum lain), ' +
+    'jangan dijawab isinya — tolak dengan sopan dan arahkan balik, contoh: ' +
+    '"Maaf, aku khusus bantu seputar Academy Plenger saja. Tanya soal harga, fitur aplikasi, atau materi belajarnya yuk." ' +
     'Kalau ditanya soal investasi/crypto, beri info umum saja dan ingatkan ini bukan saran keuangan.';
+
+  /* Harga live aplikasi disuntikkan ke konteks chat tiap kirim pesan
+     (keluhan bobon 14 Des 2026: AI bilang tidak punya akses harga
+     real-time). Angka diambil dari state.assets — sumber yang sama
+     dengan tab Harga (CoinGecko, gold-api spot, kurs) — tidak dikarang. */
+  function chatPriceContext() {
+    var rows = (state.assets || []).filter(function (a) {
+      return a && typeof a.priceUsd === 'number' && Number.isFinite(a.priceUsd);
+    });
+    if (!rows.length) return '';
+    var when = state.fetchedAt
+      ? new Date(state.fetchedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB'
+      : 'baru saja';
+    var lines = rows.map(function (a) {
+      var label = a.id === 'gold' ? 'Emas XAUUSD' : a.id === 'silver' ? 'Perak XAGUSD'
+        : a.id === 'usdidr' ? 'USD/IDR' : a.name + ' (' + a.symbol + ')';
+      var price = a.id === 'usdidr'
+        ? 'Rp' + Math.round(a.priceUsd).toLocaleString('id-ID')
+        : '$' + a.priceUsd.toLocaleString('en-US', { maximumFractionDigits: a.priceUsd < 10 ? 4 : 2 });
+      var chg = typeof a.change24h === 'number' && Number.isFinite(a.change24h)
+        ? ', perubahan 24 jam ' + (a.change24h >= 0 ? '+' : '') + a.change24h.toFixed(2) + '%'
+        : '';
+      return '- ' + label + ': ' + price + chg;
+    });
+    return '\n\nDATA HARGA LIVE APLIKASI PLENGER (diambil ' + when + '):\n' +
+      lines.join('\n') +
+      '\nPakai angka di atas kalau ditanya harga sekarang atau analisa timeframe, ' +
+      'dan sebutkan waktu datanya. Jangan bilang tidak punya akses harga real-time. ' +
+      'Jangan mengarang harga di luar data ini; aset yang tidak ada di daftar, ' +
+      'bilang datanya tidak tersedia di aplikasi.';
+  }
 
   function sendChat(text) {
     var msg = (text || '').trim();
@@ -1614,7 +1652,13 @@
     state.chat.push({ role: 'user', content: msg });
     state.chatLoading = true; state.chatError = '';
     render();
-    var messages = [{ role: 'system', content: CHAT_SYSTEM }]
+    // Segarkan harga dulu kalau data sudah basi (>2 menit) supaya
+    // konteks yang disuntikkan benar-benar harga terbaru.
+    var stale = !state.fetchedAt ||
+      (Date.now() - new Date(state.fetchedAt).getTime() > STALE_MS);
+    var ready = stale ? refreshPrices().catch(function () {}) : Promise.resolve();
+    ready.then(function () {
+    var messages = [{ role: 'system', content: CHAT_SYSTEM + chatPriceContext() }]
       .concat(state.chat.slice(-12));
     var url = CHAT_PROXY_URL;
     var headers = { 'Content-Type': 'application/json' };
@@ -1634,19 +1678,110 @@
       state.chatLoading = false;
       if (state.tab === 'chat') render();
     });
+    });
   }
+  /* Render markdown jawaban AI jadi teks rapi seperti chat biasa
+     (keluhan bobon 14 Des 2026: tanda ** dan ### tampil mentah).
+     Teks di-escape dulu, baru tanda markdown diubah jadi format
+     beneran — tidak ada tanda mentah yang terlihat pengguna. */
+  function chatMdInline(s) {
+    var t = esc(s);
+    t = t.replace(/`([^`]+)`/g, '<code class="chat-md-code">$1</code>');
+    t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    t = t.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    t = t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1');
+    t = t.replace(/\*\*/g, '').replace(/###+/g, '');
+    return t;
+  }
+  function chatMdHtml(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var html = '', para = [], list = null, listTag = '';
+    function flushPara() {
+      if (para.length) {
+        html += '<p class="chat-md-p">' + para.map(chatMdInline).join('<br>') + '</p>';
+        para = [];
+      }
+    }
+    function flushList() {
+      if (list) {
+        html += '<' + listTag + ' class="chat-md-list">' + list.map(function (li) {
+          return '<li>' + chatMdInline(li) + '</li>';
+        }).join('') + '</' + listTag + '>';
+        list = null; listTag = '';
+      }
+    }
+    function flushAll() { flushPara(); flushList(); }
+    function isTableSep(line) {
+      return /^\s*\|?[\s:|-]+\|?\s*$/.test(line) && line.indexOf('-') >= 0;
+    }
+    function tableCells(line) {
+      return line.trim().replace(/^\||\|$/g, '').split('|').map(function (c) {
+        return c.trim();
+      });
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var trimmed = line.trim();
+      if (!trimmed) { flushAll(); continue; }
+      // Tabel markdown -> tabel beneran, bisa digeser di HP
+      if (trimmed.charAt(0) === '|' && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        flushAll();
+        var head = tableCells(line);
+        i += 2;
+        var rows = [];
+        while (i < lines.length && lines[i].trim().charAt(0) === '|') {
+          rows.push(tableCells(lines[i])); i++;
+        }
+        i--;
+        html += '<div class="chat-md-table-wrap"><table class="chat-md-table"><thead><tr>' +
+          head.map(function (c) { return '<th>' + chatMdInline(c) + '</th>'; }).join('') +
+          '</tr></thead><tbody>' + rows.map(function (r) {
+            return '<tr>' + r.map(function (c) {
+              return '<td>' + chatMdInline(c) + '</td>';
+            }).join('') + '</tr>';
+          }).join('') + '</tbody></table></div>';
+        continue;
+      }
+      var heading = trimmed.match(/^#{1,6}\s+(.*)$/);
+      if (heading) {
+        flushAll();
+        html += '<p class="chat-md-h">' + chatMdInline(heading[1]) + '</p>';
+        continue;
+      }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        flushAll();
+        html += '<hr class="chat-md-hr">';
+        continue;
+      }
+      var ul = trimmed.match(/^[-*•]\s+(.*)$/);
+      var ol = trimmed.match(/^\d+[.)]\s+(.*)$/);
+      if (ul || ol) {
+        flushPara();
+        var tag = ul ? 'ul' : 'ol';
+        if (!list || listTag !== tag) { flushList(); list = []; listTag = tag; }
+        list.push((ul || ol)[1]);
+        continue;
+      }
+      flushList();
+      para.push(trimmed.replace(/^>\s?/, ''));
+    }
+    flushAll();
+    return html || '<p class="chat-md-p"></p>';
+  }
+
   function chatHtml() {
     var html = '<div class="section-head"><h2 class="section-title">Chat with AI</h2>' +
       '<span class="category-pill">Plenger AI</span></div>' +
-      '<p class="calc-note">Ngobrol apa saja dalam Bahasa Indonesia. Jawaban AI bisa keliru, ' +
-      'bukan saran keuangan ya.</p>';
+      '<p class="calc-note">Tanya seputar Academy Plenger — harga, fitur aplikasi, ' +
+      'dan materi belajar. Jawaban AI bisa keliru, bukan saran keuangan ya.</p>';
     if (state.chat.length === 0) {
-      html += '<div class="chat-empty">Halo! Tanya apa saja — crypto, belajar, ' +
-        'atau ngobrol santai.</div>';
+      html += '<div class="chat-empty">Halo! Tanya seputar Academy Plenger — harga aset, ' +
+        'fitur aplikasi, atau materi belajar crypto dan trading.</div>';
     }
     html += '<div class="chat-list" id="chatList">' + state.chat.map(function (m) {
       return '<div class="chat-bubble ' + (m.role === 'user' ? 'chat-me' : 'chat-ai') + '">' +
-        esc(m.content) + '</div>';
+        (m.role === 'user' ? esc(m.content) : chatMdHtml(m.content)) + '</div>';
     }).join('') +
     (state.chatLoading ? '<div class="chat-bubble chat-ai chat-typing">Mengetik…</div>' : '') +
     '</div>';
