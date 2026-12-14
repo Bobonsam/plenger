@@ -219,14 +219,15 @@
       // Koreksi final bobon: alarm manual dihapus. Alarm lama selain
       // preset BTC otomatis dibuang saat migrasi dan tidak dijalankan lagi.
       state.alarms = Array.isArray(parsed) ? parsed.filter(function (a) {
-        return a && (a.id === 500000500 || a.preset === 'btc-step-500');
+        return a && (a.id === 500000500 || a.preset === 'btc-step-500' || a.preset === 'btc-round-1000');
       }) : [];
     } catch (e) { state.alarms = []; }
     ensureBtcAutoPreset(state.alarms);
   }
 
   /* PRESET_BTC_LOGIC_START */
-  /** Preset bawaan: BTC otomatis tiap $500, dua arah, aktif sendiri
+  /** Preset bawaan: notif harga BTC gaya bursa (Bitget/Trust Wallet) —
+   *  ambang bulat $1.000 terdekat dari harga asli, dua arah, aktif sendiri
    *  sejak aplikasi dibuka/diperbarui — tanpa isi form. Alarm manual dihapus sesuai koreksi final bobon.
    *  Pilihan pengguna mematikan preset (status 'off') dipertahankan. */
   var BTC_AUTO_PRESET_ID = 500000500;
@@ -235,7 +236,7 @@
     var found = null;
     for (var i = alarms.length - 1; i >= 0; i--) {
       var a = alarms[i];
-      if (a && (a.id === BTC_AUTO_PRESET_ID || a.preset === 'btc-step-500')) {
+      if (a && (a.id === BTC_AUTO_PRESET_ID || a.preset === 'btc-step-500' || a.preset === 'btc-round-1000')) {
         if (!found || (a.stateUpdatedAt || 0) > (found.stateUpdatedAt || 0)) {
           if (found) alarms.splice(alarms.indexOf(found), 1);
           found = a;
@@ -246,9 +247,9 @@
     }
     if (!found) {
       found = {
-        id: BTC_AUTO_PRESET_ID, preset: 'btc-step-500',
+        id: BTC_AUTO_PRESET_ID, preset: 'btc-round-1000',
         assetId: 'bitcoin', symbol: 'BTC', mode: 'step', direction: 'both',
-        condition: null, targetUsd: null, stepUsd: 500, note: null,
+        condition: null, targetUsd: null, stepUsd: 1000, note: null,
         status: 'active', createdAt: new Date(now).toISOString(),
         triggeredAt: null, triggeredPrice: null,
         lastBucket: null, lastPrice: null,
@@ -261,18 +262,29 @@
     }
     // Normalisasi identitas preset; state + pilihan off pengguna dipertahankan.
     found.id = BTC_AUTO_PRESET_ID;
-    found.preset = 'btc-step-500';
+    found.preset = 'btc-round-1000';
     found.assetId = 'bitcoin';
     found.symbol = 'BTC';
     found.mode = 'step';
     found.direction = 'both';
-    found.stepUsd = 500;
+    if (found.stepUsd !== 1000) {
+      // Migrasi tangga $500 -> ambang bulat $1.000: jangkar ulang diam-diam
+      // dari harga berikutnya supaya level lama ($47.500) tidak bunyi lagi.
+      found.stepUsd = 1000;
+      found.lastPrice = null;
+      found.lastBucket = null;
+      found.lastNotifiedLevel = null;
+      found.lastNotifiedDirection = null;
+      found.lastNotifiedUpLevel = null;
+      found.lastNotifiedDownLevel = null;
+      found.stateUpdatedAt = now;
+    }
     found.targetUsd = null;
     if (found.status !== 'off') found.status = 'active';
     return found;
   }
   function btcAutoPreset(alarms) {
-    return alarms.find(function (a) { return a && a.preset === 'btc-step-500'; }) || null;
+    return alarms.find(function (a) { return a && a.preset === 'btc-round-1000'; }) || null;
   }
   /* PRESET_BTC_LOGIC_END */
 
@@ -296,13 +308,58 @@
     } catch (e) { return null; }
   }
 
-  /** Salin alarm ke native + jadwalkan/batalkan rantai exact alarm. */
+  var nativeMergeDone = false;
+
+  /** Adopsi state langkah native yang lebih baru ke lokal (anti mundur).
+   *  Inilah akar notif level lama berulang: salinan JS yang basi menimpa
+   *  state native terbaru, lalu native mendeteksi lintasan yang sama lagi. */
+  function adoptNativeStepState(nativeAlarms) {
+    var changed = false;
+    (nativeAlarms || []).forEach(function (na) {
+      if (!na) return;
+      var local = state.alarms.find(function (a) { return a.id === na.id; });
+      if (!local) return;
+      if (na.status === 'triggered' && local.status === 'active') {
+        local.status = 'triggered';
+        local.triggeredAt = na.triggeredAt || local.triggeredAt;
+        local.triggeredPrice = (typeof na.triggeredPrice === 'number')
+          ? na.triggeredPrice : local.triggeredPrice;
+        changed = true;
+      }
+      if (na.mode === 'step' && local.mode === 'step' &&
+          typeof na.stateUpdatedAt === 'number' &&
+          na.stateUpdatedAt > (local.stateUpdatedAt || 0)) {
+        ['lastBucket', 'lastPrice', 'lastNotifiedLevel', 'lastNotifiedDirection',
+         'lastNotifiedUpLevel', 'lastNotifiedDownLevel',
+         'lastStepAt', 'lastStepPrice', 'lastStepLevel', 'stateUpdatedAt']
+          .forEach(function (key) { local[key] = na[key] === undefined ? null : na[key]; });
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  /** Salin alarm ke native + jadwalkan/batalkan rantai exact alarm.
+   *  Baca-dulu: state native yang lebih baru diadopsi sebelum menulis,
+   *  supaya tulisan JS tidak pernah memundurkan state alarm. */
   function syncNativeAlarms() {
     var prefs = capacitorPlugin('Preferences');
     if (!prefs || typeof prefs.set !== 'function') return;
-    prefs.set({ key: NATIVE_ALARMS_KEY, value: JSON.stringify(state.alarms) })
-      .then(function () { updateMonitorService(); })
-      .catch(function () { /* abaikan — alarm lokal tetap jalan */ });
+    var write = function () {
+      prefs.set({ key: NATIVE_ALARMS_KEY, value: JSON.stringify(state.alarms) })
+        .then(function () { updateMonitorService(); })
+        .catch(function () { /* abaikan — alarm lokal tetap jalan */ });
+    };
+    if (typeof prefs.get !== 'function') { write(); return; }
+    prefs.get({ key: NATIVE_ALARMS_KEY }).then(function (result) {
+      try {
+        var parsed = result && result.value ? JSON.parse(result.value) : [];
+        if (Array.isArray(parsed) && adoptNativeStepState(parsed)) {
+          try { window.localStorage.setItem(ALARMS_KEY, JSON.stringify(state.alarms)); } catch (e) { /* abaikan */ }
+        }
+      } catch (e) { /* abaikan */ }
+      write();
+    }).catch(write);
   }
 
   function updateMonitorService() {
@@ -348,42 +405,24 @@
   /** Baca kembali status triggered dari salinan native (boot/resume). */
   function mergeNativeAlarms() {
     var prefs = capacitorPlugin('Preferences');
-    if (!prefs || typeof prefs.get !== 'function') { syncNativeAlarms(); return; }
-    prefs.get({ key: NATIVE_ALARMS_KEY }).then(function (result) {
+    if (!prefs || typeof prefs.get !== 'function') {
+      nativeMergeDone = true;
+      syncNativeAlarms();
+      return Promise.resolve();
+    }
+    return prefs.get({ key: NATIVE_ALARMS_KEY }).then(function (result) {
       var nativeAlarms = [];
       try {
         var parsed = result && result.value ? JSON.parse(result.value) : [];
         if (Array.isArray(parsed)) nativeAlarms = parsed;
       } catch (e) { nativeAlarms = []; }
-      var changed = false;
-      nativeAlarms.forEach(function (na) {
-        if (!na) return;
-        var local = state.alarms.find(function (a) { return a.id === na.id; });
-        if (!local) return;
-        if (na.status === 'triggered' && local.status === 'active') {
-          local.status = 'triggered';
-          local.triggeredAt = na.triggeredAt || local.triggeredAt;
-          local.triggeredPrice = (typeof na.triggeredPrice === 'number')
-            ? na.triggeredPrice : local.triggeredPrice;
-          changed = true;
-        }
-        // State mode langkah dari native menang bila lebih baru, supaya
-        // bucket/level terakhir tidak mundur sesudah background check.
-        if (na.mode === 'step' && local.mode === 'step' &&
-            typeof na.stateUpdatedAt === 'number' &&
-            na.stateUpdatedAt > (local.stateUpdatedAt || 0)) {
-          ['lastBucket', 'lastPrice', 'lastNotifiedLevel', 'lastNotifiedDirection',
-           'lastStepAt', 'lastStepPrice', 'lastStepLevel', 'stateUpdatedAt']
-            .forEach(function (key) { local[key] = na[key] === undefined ? null : na[key]; });
-          changed = true;
-        }
-      });
-      if (changed) {
+      if (adoptNativeStepState(nativeAlarms)) {
         try { window.localStorage.setItem(ALARMS_KEY, JSON.stringify(state.alarms)); } catch (e) { /* abaikan */ }
         render();
       }
+      nativeMergeDone = true;
       syncNativeAlarms();
-    }).catch(function () { syncNativeAlarms(); });
+    }).catch(function () { nativeMergeDone = true; syncNativeAlarms(); });
   }
 
   function loadCache() {
@@ -857,12 +896,12 @@
 
   /* STEP_ALARM_LOGIC_START */
   /**
-   * Transisi alarm "Notif tiap langkah". Level adalah kelipatan langkah:
-   * mulai 47.000 langkah 500 naik -> 47.500, lalu 48.000. Turun dari
-   * 47.000 -> 46.500. Lompat beberapa level menghasilkan satu event
-   * ringkas pada level terjauh. Level yang baru dinotifikasi tidak
-   * diulang selama harga masih berosilasi dalam setengah langkah dari
-   * level itu; sesudah menjauh >= setengah langkah, level boleh kena lagi.
+   * Transisi notif harga gaya bursa: ambang = angka bulat kelipatan
+   * langkah ($1.000 untuk BTC) terdekat dari harga asli. Turun menembus
+   * 47.000 -> notif "di bawah $47.000, kini $46.995". Level yang sama
+   * pada arah yang sama TIDAK PERNAH diulang (osilasi di sekitar ambang
+   * tidak spam); notif berikutnya hanya ambang bulat baru mengikuti
+   * harga asli terbaru.
    */
   function stepAlarmTransition(alarm, price, nowMs) {
     var step = alarm && alarm.stepUsd;
@@ -879,12 +918,6 @@
       return { changed: true, event: null };
     }
     var changed = false;
-    if (typeof alarm.lastNotifiedLevel === 'number' &&
-        Math.abs(price - alarm.lastNotifiedLevel) >= step * 0.5) {
-      alarm.lastNotifiedLevel = null;
-      alarm.lastNotifiedDirection = null;
-      changed = true;
-    }
     var prev = alarm.lastPrice;
     var event = null;
     var direction = alarm.direction || 'up';
@@ -893,7 +926,7 @@
       if (price >= firstUp) {
         var levelUp = Math.floor(price / step + 1e-9) * step;
         if ((direction === 'up' || direction === 'both') &&
-            levelUp !== alarm.lastNotifiedLevel) {
+            levelUp !== alarm.lastNotifiedUpLevel) {
           event = {
             direction: 'up', level: levelUp, price: price,
             crossedCount: Math.max(1, Math.round((levelUp - firstUp) / step) + 1),
@@ -905,7 +938,7 @@
       if (firstDown > 0 && price <= firstDown) {
         var levelDown = Math.ceil(price / step - 1e-9) * step;
         if ((direction === 'down' || direction === 'both') &&
-            levelDown !== alarm.lastNotifiedLevel) {
+            levelDown !== alarm.lastNotifiedDownLevel) {
           event = {
             direction: 'down', level: levelDown, price: price,
             crossedCount: Math.max(1, Math.round((firstDown - levelDown) / step) + 1),
@@ -919,6 +952,8 @@
     if (event) {
       alarm.lastNotifiedLevel = event.level;
       alarm.lastNotifiedDirection = event.direction;
+      if (event.direction === 'up') alarm.lastNotifiedUpLevel = event.level;
+      else alarm.lastNotifiedDownLevel = event.level;
       alarm.lastStepAt = new Date(now).toISOString();
       alarm.lastStepPrice = price;
       alarm.lastStepLevel = event.level;
@@ -931,6 +966,9 @@
 
   /** Cek semua alarm aktif terhadap harga terbaru. Mengembalikan alarm yang baru kena. */
   function evaluateAlarms() {
+    // Jangan nilai alarm dari state lokal basi sebelum state native
+    // terbaru teradopsi — itu yang membunyikan level lama berulang.
+    if (!nativeMergeDone && capacitorPlugin('Preferences')) return [];
     var priceById = {};
     state.assets.forEach(function (a) { priceById[a.id] = a.priceUsd; });
     var newly = [];
@@ -988,10 +1026,10 @@
       var cap = window.Capacitor;
       var LN = cap && cap.Plugins && cap.Plugins.LocalNotifications;
       if (!LN || typeof LN.schedule !== 'function') return;
-      var title = '🔔 ' + alarm.symbol + (event.direction === 'up' ? ' naik melewati ' : ' turun melewati ') +
-        alarmMoney(alarm.assetId, event.level);
-      var body = 'Harga sekarang ' + alarmMoney(alarm.assetId, event.price) +
-        (event.crossedCount > 1 ? ' · melewati ' + event.crossedCount + ' level sekaligus' : '') +
+      var title = 'Harga ' + alarm.symbol + (event.direction === 'up' ? ' naik' : ' turun');
+      var body = alarm.symbol + (event.direction === 'up' ? ' naik di atas ' : ' turun di bawah ') +
+        alarmMoney(alarm.assetId, event.level) + ', kini berada di ' +
+        alarmMoney(alarm.assetId, event.price) + '.' +
         (alarm.note ? ' — ' + alarm.note : '');
       LN.schedule({
         notifications: [{
@@ -1311,29 +1349,29 @@
     };
   }
 
-  /** Kartu preset otomatis BTC tiap $500 + saklar. Alarm manual dihapus (koreksi final bobon). */
+  /** Kartu preset notif harga BTC gaya bursa + saklar. Alarm manual dihapus (koreksi final bobon). */
   function btcPresetCardHtml() {
     var preset = btcAutoPreset(state.alarms);
     if (!preset) return '';
     var on = preset.status === 'active';
     var asset = assetById('bitcoin');
     var price = asset && asset.priceUsd !== null ? asset.priceUsd : preset.lastPrice;
-    var levels = on ? nextStepLevels('bitcoin', 500, price) : null;
+    var levels = on ? nextStepLevels('bitcoin', 1000, price) : null;
     var status = on
-      ? 'Aktif otomatis' + (levels ? ' · level berikutnya naik ' + alarmMoney('bitcoin', levels.up) +
-          ' · turun ' + alarmMoney('bitcoin', levels.down) : ' · menunggu harga pertama') +
+      ? 'Aktif otomatis' + (levels ? ' · ambang berikutnya naik di atas ' + alarmMoney('bitcoin', levels.up) +
+          ' · turun di bawah ' + alarmMoney('bitcoin', levels.down) : ' · menunggu harga pertama') +
         (preset.lastStepAt ? ' · terakhir kena ' + alarmMoney('bitcoin', preset.lastStepLevel) + ' ' + fmtTime(preset.lastStepAt) : '')
       : 'Nonaktif — ketuk saklar untuk menghidupkan lagi';
     return '<div class="preset-card' + (on ? ' on' : '') + '">' +
       '<div class="alarm-item-top">' + assetIconHtml('bitcoin', 'Bitcoin', 'BTC', 44) +
       '<div class="alarm-item-main">' +
-        '<p class="alarm-item-title">BTC otomatis tiap $500</p>' +
+        '<p class="alarm-item-title">Notif harga BTC</p>' +
         '<p class="alarm-item-status">' + esc(status) + '</p>' +
         '<p class="preset-note">Harga BTC sekarang: <strong>' + esc(price !== null && price !== undefined ? alarmMoney('bitcoin', price) : '—') + '</strong>. ' +
-        'Naik/turun melewati kelipatan $500 langsung notifikasi. Tanpa isi form.</p>' +
+        'Turun di bawah / naik di atas angka bulat $1.000 terdekat langsung notifikasi harga aslinya. Tanpa isi form.</p>' +
       '</div>' +
       '<button type="button" class="preset-switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '"' +
-        ' aria-label="BTC otomatis tiap 500 dolar" data-action="toggle-btc-preset"><span></span></button>' +
+        ' aria-label="Notif harga BTC" data-action="toggle-btc-preset"><span></span></button>' +
       '</div></div>';
   }
 
@@ -1733,9 +1771,11 @@
           // Inisialisasi bucket diam-diam dari harga sekarang: tidak notif palsu.
           var btc = assetById('bitcoin');
           preset.lastPrice = btc && btc.priceUsd !== null ? btc.priceUsd : null;
-          preset.lastBucket = preset.lastPrice !== null ? Math.floor(preset.lastPrice / 500 + 1e-9) : null;
+          preset.lastBucket = preset.lastPrice !== null ? Math.floor(preset.lastPrice / 1000 + 1e-9) : null;
           preset.lastNotifiedLevel = null;
           preset.lastNotifiedDirection = null;
+          preset.lastNotifiedUpLevel = null;
+          preset.lastNotifiedDownLevel = null;
         }
         preset.stateUpdatedAt = Date.now();
         saveAlarms();
@@ -1791,21 +1831,23 @@
 
   loadCurrency();
   loadAlarms();
-  // Preset BTC $500 tersimpan lokal; sinkron ke native dilakukan
+  // Preset notif harga BTC tersimpan lokal; sinkron ke native dilakukan
   // mergeNativeAlarms() sesudah membaca state native yang mungkin lebih baru.
   try { window.localStorage.setItem(ALARMS_KEY, JSON.stringify(state.alarms)); } catch (e) { /* abaikan */ }
   loadCache();
   render();
   ensureAlarmChannel();
-  mergeNativeAlarms();
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) mergeNativeAlarms();
   });
-  // Alarm dicek tiap kali aplikasi dibuka — termasuk terhadap harga cache terakhir.
-  if (state.assets.length > 0) {
-    var hitOnLoad = evaluateAlarms();
-    if (hitOnLoad.length > 0) render();
-  }
+  // Alarm dicek tiap kali aplikasi dibuka — sesudah state native terbaru
+  // teradopsi, terhadap harga cache terakhir.
+  mergeNativeAlarms().then(function () {
+    if (state.assets.length > 0) {
+      var hitOnLoad = evaluateAlarms();
+      if (hitOnLoad.length > 0) render();
+    }
+  });
   var splashStarted = Date.now();
   var splashHidden = false;
   function hideSplash() {

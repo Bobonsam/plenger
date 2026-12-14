@@ -202,11 +202,12 @@ public final class PriceAlarmChecker {
             String assetId = alarm.optString("assetId", "");
             String symbol = alarm.optString("symbol", assetId);
             String note = alarm.isNull("note") ? "" : alarm.optString("note", "");
-            String title = "🔔 " + symbol
-                + ("up".equals(direction) ? " naik melewati " : " turun melewati ")
-                + alarmMoney(assetId, level);
-            String body = "Harga sekarang " + alarmMoney(assetId, price)
-                + (crossedCount > 1 ? " · melewati " + crossedCount + " level sekaligus" : "")
+            String title = "Harga " + symbol
+                + ("up".equals(direction) ? " naik" : " turun");
+            String body = symbol
+                + ("up".equals(direction) ? " naik di atas " : " turun di bawah ")
+                + alarmMoney(assetId, level) + ", kini berada di "
+                + alarmMoney(assetId, price) + "."
                 + (note.isEmpty() ? "" : " — " + note);
             long id = alarm.optLong("id", 1);
             int notificationId = (int) (id % 2147483647L);
@@ -336,14 +337,28 @@ public final class PriceAlarmChecker {
     }
 
     /**
-     * Mirror stepAlarmTransition di app.js. Level = kelipatan langkah.
-     * Return true bila state persisten berubah. Satu notifikasi ringkas
-     * untuk lompatan beberapa level; level sama tidak diulang selama
-     * osilasi dalam setengah langkah dari level terakhir.
+     * Mirror stepAlarmTransition di app.js. Ambang = angka bulat
+     * kelipatan $1.000 terdekat dari harga asli (gaya Bitget/Trust
+     * Wallet). Level sama + arah sama tidak pernah diulang.
      */
     private boolean stepAlarmTransition(JSONObject alarm, double price) throws Exception {
         double step = alarm.optDouble("stepUsd", Double.NaN);
         if (Double.isNaN(step) || step <= 0) return false;
+        if (step == 500) {
+            // Migrasi tangga $500 -> ambang bulat $1.000 gaya bursa:
+            // jangkar ulang diam-diam, level lama tidak bunyi lagi.
+            step = 1000;
+            alarm.put("stepUsd", 1000);
+            alarm.put("preset", "btc-round-1000");
+            alarm.put("lastPrice", price);
+            alarm.put("lastBucket", (long) Math.floor(price / step + 1e-9));
+            alarm.put("lastNotifiedLevel", JSONObject.NULL);
+            alarm.put("lastNotifiedDirection", JSONObject.NULL);
+            alarm.put("lastNotifiedUpLevel", JSONObject.NULL);
+            alarm.put("lastNotifiedDownLevel", JSONObject.NULL);
+            alarm.put("stateUpdatedAt", System.currentTimeMillis());
+            return true;
+        }
         long now = System.currentTimeMillis();
         long bucket = (long) Math.floor(price / step + 1e-9);
         if (alarm.isNull("lastPrice") || Double.isNaN(alarm.optDouble("lastPrice", Double.NaN))) {
@@ -353,14 +368,11 @@ public final class PriceAlarmChecker {
             return true;
         }
         boolean changed = false;
-        double lastNotified = alarm.isNull("lastNotifiedLevel")
-            ? Double.NaN : alarm.optDouble("lastNotifiedLevel", Double.NaN);
-        if (!Double.isNaN(lastNotified) && Math.abs(price - lastNotified) >= step * 0.5) {
-            alarm.put("lastNotifiedLevel", JSONObject.NULL);
-            alarm.put("lastNotifiedDirection", JSONObject.NULL);
-            lastNotified = Double.NaN;
-            changed = true;
-        }
+        // Level sama + arah sama tidak pernah diulang (anti spam osilasi).
+        double lastNotifiedUp = alarm.isNull("lastNotifiedUpLevel")
+            ? Double.NaN : alarm.optDouble("lastNotifiedUpLevel", Double.NaN);
+        double lastNotifiedDown = alarm.isNull("lastNotifiedDownLevel")
+            ? Double.NaN : alarm.optDouble("lastNotifiedDownLevel", Double.NaN);
         double prev = alarm.optDouble("lastPrice");
         String direction = alarm.optString("direction", "up");
         String eventDirection = null;
@@ -371,7 +383,7 @@ public final class PriceAlarmChecker {
             if (price >= firstUp) {
                 double levelUp = Math.floor(price / step + 1e-9) * step;
                 if (("up".equals(direction) || "both".equals(direction))
-                        && levelUp != lastNotified) {
+                        && levelUp != lastNotifiedUp) {
                     eventDirection = "up";
                     eventLevel = levelUp;
                     crossedCount = Math.max(1,
@@ -383,7 +395,7 @@ public final class PriceAlarmChecker {
             if (firstDown > 0 && price <= firstDown) {
                 double levelDown = Math.ceil(price / step - 1e-9) * step;
                 if (("down".equals(direction) || "both".equals(direction))
-                        && levelDown != lastNotified) {
+                        && levelDown != lastNotifiedDown) {
                     eventDirection = "down";
                     eventLevel = levelDown;
                     crossedCount = Math.max(1,
@@ -399,6 +411,8 @@ public final class PriceAlarmChecker {
         if (eventDirection != null) {
             alarm.put("lastNotifiedLevel", eventLevel);
             alarm.put("lastNotifiedDirection", eventDirection);
+            alarm.put("up".equals(eventDirection)
+                ? "lastNotifiedUpLevel" : "lastNotifiedDownLevel", eventLevel);
             alarm.put("lastStepAt", isoNow());
             alarm.put("lastStepPrice", price);
             alarm.put("lastStepLevel", eventLevel);
