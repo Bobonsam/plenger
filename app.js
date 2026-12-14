@@ -201,6 +201,9 @@
     calcQty: '1',
     learnClass: 'crypto',
     learnArc: 0,
+    chat: [],
+    chatLoading: false,
+    chatError: '',
   };
 
   function loadCurrency() {
@@ -1556,6 +1559,68 @@
     return html;
   }
 
+  /* ================= Chat with AI (proxy Cloudflare) =================
+     Perintah bobon 14 Des 2026: tanpa kolom key di aplikasi.
+     Chat langsung POST ke proxy Cloudflare Worker milik bobon
+     (plenger-chat); key OpenRouter tersimpan sebagai secret di
+     Cloudflare, TIDAK di APK/repo. */
+  var CHAT_PROXY_URL = 'https://plenger-chat.bangbobon84.workers.dev';
+  var CHAT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+  var CHAT_SYSTEM = 'Kamu asisten ramah di aplikasi Plenger (Academy Plenger). ' +
+    'Jawab bebas soal apa saja dalam Bahasa Indonesia yang santai dan jelas. ' +
+    'Kalau ditanya soal investasi/crypto, beri info umum saja dan ingatkan ini bukan saran keuangan.';
+
+  function sendChat(text) {
+    var msg = (text || '').trim();
+    if (!msg || state.chatLoading) return;
+    state.chat.push({ role: 'user', content: msg });
+    state.chatLoading = true; state.chatError = '';
+    render();
+    var messages = [{ role: 'system', content: CHAT_SYSTEM }]
+      .concat(state.chat.slice(-12));
+    var url = CHAT_PROXY_URL;
+    var headers = { 'Content-Type': 'application/json' };
+    fetch(url, {
+      method: 'POST', headers: headers,
+      body: JSON.stringify({ model: CHAT_MODEL, messages: messages })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var reply = j && j.choices && j.choices[0] && j.choices[0].message
+        ? j.choices[0].message.content : '';
+      state.chat.push({ role: 'assistant', content: reply || '(jawaban kosong, coba lagi ya)' });
+    }).catch(function () {
+      state.chatError = 'Gagal menghubungi AI. Cek koneksi kamu, lalu coba lagi.';
+    }).then(function () {
+      state.chatLoading = false;
+      if (state.tab === 'chat') render();
+    });
+  }
+  function chatHtml() {
+    var html = '<div class="section-head"><h2 class="section-title">Chat with AI</h2>' +
+      '<span class="category-pill">Plenger AI</span></div>' +
+      '<p class="calc-note">Ngobrol apa saja dalam Bahasa Indonesia. Jawaban AI bisa keliru, ' +
+      'bukan saran keuangan ya.</p>';
+    if (state.chat.length === 0) {
+      html += '<div class="chat-empty">Halo! Tanya apa saja — crypto, belajar, ' +
+        'atau ngobrol santai.</div>';
+    }
+    html += '<div class="chat-list" id="chatList">' + state.chat.map(function (m) {
+      return '<div class="chat-bubble ' + (m.role === 'user' ? 'chat-me' : 'chat-ai') + '">' +
+        esc(m.content) + '</div>';
+    }).join('') +
+    (state.chatLoading ? '<div class="chat-bubble chat-ai chat-typing">Mengetik…</div>' : '') +
+    '</div>';
+    if (state.chatError) html += '<p class="notice-amber" role="alert">' + esc(state.chatError) + '</p>';
+    html += '<div class="chat-input-row">' +
+      '<input id="chatInput" type="text" placeholder="Tulis pesan…" autocomplete="off" ' +
+      (state.chatLoading ? 'disabled' : '') + '>' +
+      '<button type="button" class="btn-primary" data-action="chat-send"' +
+      (state.chatLoading ? ' disabled' : '') + '>Kirim</button></div>';
+    return html;
+  }
+
   function render() {
     var app = document.getElementById('app');
     if (!app) return;
@@ -1572,6 +1637,12 @@
     }
     if (state.tab === 'alat') {
       app.innerHTML = alatHtml() + footer;
+      return;
+    }
+    if (state.tab === 'chat') {
+      app.innerHTML = chatHtml();
+      var list = document.getElementById('chatList');
+      if (list) list.scrollTop = list.scrollHeight;
       return;
     }
     var crypto = state.assets.filter(function (a) { return a.kind === 'crypto'; });
@@ -1621,6 +1692,12 @@
     updateCalcResults();
   });
 
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'chatInput') {
+      sendChat(e.target.value);
+    }
+  });
+
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
     if (!el) return;
@@ -1640,6 +1717,9 @@
       changeCurrency(el.getAttribute('data-value'));
     } else if (action === 'refresh') {
       refreshPrices();
+    } else if (action === 'chat-send') {
+      var inp = document.getElementById('chatInput');
+      sendChat(inp ? inp.value : '');
     } else if (action === 'toggle-expand') {
       state.expandedId = state.expandedId === id ? null : id;
       render();

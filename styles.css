@@ -888,7 +888,7 @@ body {
 .tabbar {
   position: fixed; left:50%; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:50;
   transform:translateX(-50%); width:min(520px,calc(100vw - 24px));
-  display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:7px;
+  display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding:7px;
   border-radius:24px; border:1px solid rgba(208,140,255,.28);
   background:rgba(13,8,25,.88); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
   box-shadow:0 20px 52px rgba(0,0,0,.52);
@@ -899,6 +899,7 @@ body {
   font-size:13px; font-weight:900;
 }
 .tab-btn span { font-size:17px; line-height:1; }
+.tab-btn img { width:22px; height:22px; border-radius:6px; object-fit:cover; }
 .tab-btn.active { color:#fff; background:linear-gradient(135deg,#c86bff,#9333ea); box-shadow:0 10px 24px rgba(147,51,234,.38); }
 .learn-hero {
   margin-top:18px; padding:26px 22px; border-radius:30px;
@@ -1033,3 +1034,14 @@ body {
 .usa-flag-calc,.indonesia-flag-calc { width:28px; height:19px; border:1px solid rgba(0,0,0,.22); border-radius:4px; }
 .calc-label { display:inline-flex; align-items:center; gap:6px; }
 .usa-flag-label,.indonesia-flag-label { width:20px; height:14px; border:1px solid rgba(0,0,0,.22); border-radius:3px; }
+
+
+/* Chat with AI (v1.3.0 usulan) */
+.chat-list { display:flex; flex-direction:column; gap:10px; margin:14px 0; max-height:52vh; overflow-y:auto; padding-right:2px; }
+.chat-bubble { max-width:85%; padding:12px 14px; border-radius:18px; line-height:1.5; white-space:pre-wrap; word-break:break-word; }
+.chat-me { align-self:flex-end; background:linear-gradient(145deg,#7b2ff7,#4a1d96); color:#fff; border-bottom-right-radius:6px; }
+.chat-ai { align-self:flex-start; background:linear-gradient(145deg,#150a28,#0b0616); border:1px solid rgba(208,140,255,.22); border-bottom-left-radius:6px; }
+.chat-typing { opacity:.65; }
+.chat-empty { padding:18px; border-radius:20px; border:1px dashed rgba(208,140,255,.35); color:#cfc6e8; text-align:center; }
+.chat-input-row { display:flex; gap:10px; margin-top:12px; }
+.chat-input-row input { flex:1; padding:13px 14px; border-radius:14px; border:1px solid rgba(208,140,255,.3); background:#0b0616; color:#fff; font-size:16px; }
