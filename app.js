@@ -204,6 +204,7 @@
     chat: [],
     chatLoading: false,
     chatError: '',
+    market: null,
   };
 
   function loadCurrency() {
@@ -848,11 +849,109 @@
       });
   }
 
+
+  /* ================= Kartu pasar (Market cap / CMC20 / Liquidations / Fear & Greed) =================
+     Sumber gratis tanpa kunci, nilai live:
+     - Market cap: CoinMarketCap data-api global-metrics (fallback CoinGecko /global)
+     - CMC20: token indeks CMC20 via CoinGecko simple/price
+     - Liquidations 24 jam: Blockmetric ringkasan likuidasi (trial tanpa kunci,
+       batas harian per IP — karena itu hasil di-cache 30 menit)
+     - Fear & Greed: alternative.me
+     Gagal sebagian: kartu itu tampil "—", bukan angka karangan. */
+  var MARKET_KEY = 'plenger-market-cache';
+  var MARKET_TTL_MS = 30 * 60 * 1000;
+  var marketFetching = false;
+
+  function loadMarketCache() {
+    try {
+      var raw = window.localStorage.getItem(MARKET_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.fetchedAtMs === 'number') state.market = parsed;
+    } catch (e) { /* abaikan */ }
+  }
+
+  function fetchMarketCap() {
+    return fetchJson('https://api.coinmarketcap.com/data-api/v3/global-metrics/quotes/latest')
+      .then(function (raw) {
+        var q = raw && raw.data && Array.isArray(raw.data.quotes) ? raw.data.quotes[0] : null;
+        if (!q || typeof q.totalMarketCap !== 'number') throw new Error('CMC global kosong');
+        return { value: q.totalMarketCap, change24h: typeof q.totalMarketCapYesterdayPercentageChange === 'number' ? q.totalMarketCapYesterdayPercentageChange : null };
+      })
+      .catch(function () {
+        return fetchJson('https://api.coingecko.com/api/v3/global').then(function (raw) {
+          var d = raw && raw.data ? raw.data : null;
+          var v = d && d.total_market_cap ? d.total_market_cap.usd : null;
+          if (typeof v !== 'number') throw new Error('CoinGecko global kosong');
+          return { value: v, change24h: typeof d.market_cap_change_percentage_24h_usd === 'number' ? d.market_cap_change_percentage_24h_usd : null };
+        });
+      });
+  }
+
+  function fetchCmc20() {
+    return fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=coinmarketcap-20-index-dtf&vs_currencies=usd&include_24hr_change=true')
+      .then(function (raw) {
+        var d = raw && raw['coinmarketcap-20-index-dtf'] ? raw['coinmarketcap-20-index-dtf'] : null;
+        if (!d || typeof d.usd !== 'number') throw new Error('CMC20 kosong');
+        return { value: d.usd, change24h: typeof d.usd_24h_change === 'number' ? d.usd_24h_change : null };
+      });
+  }
+
+  function fetchLiquidations() {
+    return fetchJson('https://api.blockmetric.io/v1/liquidations/summary?hours=24', { 'X-Blockmetric-Access': 'public' })
+      .then(function (raw) {
+        var d = raw && raw.data ? raw.data : null;
+        if (!d || typeof d.totalUsd !== 'number') throw new Error('Likuidasi kosong');
+        var prev = null;
+        if (Array.isArray(d.hourlySumsBefore) && d.hourlySumsBefore.length) {
+          prev = d.hourlySumsBefore.reduce(function (a, b) { return a + (typeof b === 'number' ? b : 0); }, 0);
+        }
+        return {
+          value: d.totalUsd,
+          longUsd: typeof d.longUsd === 'number' ? d.longUsd : null,
+          shortUsd: typeof d.shortUsd === 'number' ? d.shortUsd : null,
+          change24h: prev && prev > 0 ? ((d.totalUsd - prev) / prev) * 100 : null,
+        };
+      });
+  }
+
+  function fetchFearGreed() {
+    return fetchJson('https://api.alternative.me/fng/?limit=1')
+      .then(function (raw) {
+        var d = raw && Array.isArray(raw.data) ? raw.data[0] : null;
+        var v = d ? Number(d.value) : NaN;
+        if (!Number.isFinite(v)) throw new Error('Fear & Greed kosong');
+        return { value: v, label: typeof d.value_classification === 'string' ? d.value_classification : '' };
+      });
+  }
+
+  function refreshMarketCards(force) {
+    if (marketFetching) return Promise.resolve();
+    if (!force && state.market && Date.now() - state.market.fetchedAtMs < MARKET_TTL_MS) return Promise.resolve();
+    marketFetching = true;
+    var settle = function (p) { return p.then(function (v) { return v; }).catch(function () { return null; }); };
+    return Promise.all([settle(fetchMarketCap()), settle(fetchCmc20()), settle(fetchLiquidations()), settle(fetchFearGreed())])
+      .then(function (r) {
+        var old = state.market || {};
+        state.market = {
+          fetchedAtMs: Date.now(),
+          marketCap: r[0] || old.marketCap || null,
+          cmc20: r[1] || old.cmc20 || null,
+          liquidations: r[2] || old.liquidations || null,
+          fearGreed: r[3] || old.fearGreed || null,
+        };
+        try { window.localStorage.setItem(MARKET_KEY, JSON.stringify(state.market)); } catch (e) { /* abaikan */ }
+        render();
+      })
+      .finally(function () { marketFetching = false; });
+  }
+
   /* ================= Refresh & alarm ================= */
 
   function refreshPrices() {
     if (state.refreshing) return Promise.resolve();
     state.refreshing = true;
+    refreshMarketCards(false);
     render();
     var now = new Date();
     return fetchCrypto(now).then(function (cryptoResult) {
@@ -1197,6 +1296,75 @@
     parts.push('<circle cx="' + x(n - 1).toFixed(1) + '" cy="' + y(lastPt.rate).toFixed(1) + '" r="4" fill="' + color + '"></circle>');
     parts.push('</svg>');
     return parts.join('');
+  }
+
+
+  function fmtCompactUsd(value) {
+    if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+    if (value >= 1e12) return '$' + (value / 1e12).toFixed(2) + 'T';
+    if (value >= 1e9) return '$' + (value / 1e9).toFixed(2) + 'B';
+    if (value >= 1e6) return '$' + (value / 1e6).toFixed(2) + 'M';
+    return fmtUsd(value);
+  }
+
+  function marketChangeHtml(change) {
+    if (change === null || change === undefined) return '<p class="market-change flat">24 jam</p>';
+    return '<p class="market-change ' + changeClass(change) + '"><span aria-hidden="true">' + changeArrow(change) + '</span> ' + esc(fmtPct(change).replace(/^[+-]/, '')) + '</p>';
+  }
+
+  function fearGreedGaugeSvg(value) {
+    var colors = ['#ea3943', '#ea8c00', '#f3d42f', '#93d900', '#16c784'];
+    var cx = 50, cy = 46, r = 38, w = 9;
+    var parts = ['<svg viewBox="0 0 100 54" class="fg-gauge" role="img" aria-label="Fear and Greed ' + value + ' dari 100">'];
+    for (var i = 0; i < 5; i++) {
+      var a0 = Math.PI - (i * Math.PI) / 5;
+      var a1 = Math.PI - ((i + 1) * Math.PI) / 5;
+      var gap = 0.035;
+      var x0 = cx + r * Math.cos(a0 - gap), y0 = cy - r * Math.sin(a0 - gap);
+      var x1 = cx + r * Math.cos(a1 + gap), y1 = cy - r * Math.sin(a1 + gap);
+      parts.push('<path d="M ' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A ' + r + ' ' + r + ' 0 0 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + '" fill="none" stroke="' + colors[i] + '" stroke-width="' + w + '"></path>');
+    }
+    var t = Math.max(0, Math.min(100, value)) / 100;
+    var ang = Math.PI - t * Math.PI;
+    var px = cx + r * Math.cos(ang), py = cy - r * Math.sin(ang);
+    parts.push('<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="5" fill="#ffffff" stroke="#0a0f0d" stroke-width="2"></circle>');
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
+  function fearGreedLabelId(label, value) {
+    var map = { 'Extreme Fear': 'Takut Ekstrem', 'Fear': 'Takut', 'Neutral': 'Netral', 'Greed': 'Serakah', 'Extreme Greed': 'Serakah Ekstrem' };
+    if (map[label]) return map[label];
+    if (value <= 24) return 'Takut Ekstrem';
+    if (value <= 44) return 'Takut';
+    if (value <= 55) return 'Netral';
+    if (value <= 74) return 'Serakah';
+    return 'Serakah Ekstrem';
+  }
+
+  function marketCardsHtml() {
+    var m = state.market || {};
+    var mc = m.marketCap, cmc = m.cmc20, liq = m.liquidations, fg = m.fearGreed;
+    var liqSub = liq && liq.change24h !== null && liq.change24h !== undefined
+      ? marketChangeHtml(liq.change24h)
+      : '<p class="market-change flat">24 jam</p>';
+    return '<section class="market-cards" aria-label="Kondisi pasar crypto hari ini">' +
+      '<div class="market-card"><p class="market-label">Market cap</p>' +
+        '<p class="market-value">' + esc(fmtCompactUsd(mc ? mc.value : null)) + '</p>' +
+        marketChangeHtml(mc ? mc.change24h : null) + '</div>' +
+      '<div class="market-card"><p class="market-label">CMC20</p>' +
+        '<p class="market-value">' + esc(cmc ? '$' + cmc.value.toFixed(1) : '—') + '</p>' +
+        marketChangeHtml(cmc ? cmc.change24h : null) + '</div>' +
+      '<div class="market-card"><p class="market-label">Liquidations</p>' +
+        '<p class="market-value">' + esc(fmtCompactUsd(liq ? liq.value : null)) + '</p>' +
+        liqSub + '</div>' +
+      '<div class="market-card"><p class="market-label">Fear &amp; Greed</p>' +
+        (fg ? fearGreedGaugeSvg(fg.value) +
+          '<p class="market-fg-value">' + esc(String(Math.round(fg.value))) + '</p>' +
+          '<p class="market-fg-label">' + esc(fearGreedLabelId(fg.label, fg.value)) + '</p>'
+          : '<p class="market-value">—</p><p class="market-change flat">sentimen</p>') +
+      '</div>' +
+    '</section>';
   }
 
   function heroHtml() {
@@ -1820,7 +1988,7 @@
     }
     var crypto = state.assets.filter(function (a) { return a.kind === 'crypto'; });
     var metals = state.assets.filter(function (a) { return a.kind === 'metal'; });
-    var html = heroHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
+    var html = heroHtml() + marketCardsHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
     if (state.refreshError) {
       html += '<p class="notice-amber" role="alert">' + esc(state.refreshError) + '</p>';
     }
@@ -1970,6 +2138,7 @@
   // mergeNativeAlarms() sesudah membaca state native yang mungkin lebih baru.
   try { window.localStorage.setItem(ALARMS_KEY, JSON.stringify(state.alarms)); } catch (e) { /* abaikan */ }
   loadCache();
+  loadMarketCache();
   render();
   ensureAlarmChannel();
   document.addEventListener('visibilitychange', function () {

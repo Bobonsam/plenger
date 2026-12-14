@@ -1059,3 +1059,60 @@ body {
 .chat-empty { padding:18px; border-radius:20px; border:1px dashed rgba(208,140,255,.35); color:#cfc6e8; text-align:center; }
 .chat-input-row { display:flex; gap:10px; margin-top:12px; }
 .chat-input-row input { flex:1; padding:13px 14px; border-radius:14px; border:1px solid rgba(208,140,255,.3); background:#0b0616; color:#fff; font-size:16px; }
+
+/* ---------- Kartu pasar (Market cap / CMC20 / Liquidations / Fear & Greed) ---------- */
+.market-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+.market-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px 6px 12px;
+  text-align: center;
+  min-width: 0;
+  overflow: hidden;
+}
+.market-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.market-value {
+  margin: 8px 0 2px;
+  font-size: clamp(13px, 4.2vw, 20px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.market-change {
+  margin: 0;
+  font-size: clamp(11px, 3.4vw, 14px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.market-change.up { color: var(--up); }
+.market-change.down { color: var(--down); }
+.market-change.flat { color: var(--dim); font-weight: 600; }
+.fg-gauge { width: 100%; max-width: 84px; display: block; margin: 4px auto 0; }
+.market-fg-value {
+  margin: -22px 0 0;
+  font-size: clamp(16px, 5vw, 24px);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.market-fg-label {
+  margin: 0;
+  font-size: clamp(9px, 2.6vw, 11px);
+  font-weight: 700;
+  color: var(--down);
+  white-space: nowrap;
+}
