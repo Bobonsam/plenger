@@ -2249,5 +2249,61 @@
     var wait = Math.max(0, 950 - (Date.now() - splashStarted));
     setTimeout(hideSplash, wait);
   });
+
+  /* Pull-to-refresh (arahan bobon 14 Des 2026): tarik ke bawah dari atas
+     layar untuk memperbarui data. Hanya aktif saat halaman di posisi
+     paling atas dan tidak sedang refresh; ambang 72px. */
+  (function setupPullToRefresh() {
+    var el = document.getElementById('ptr');
+    if (!el) return;
+    var text = el.querySelector('.ptr-text');
+    var startY = null, pulling = false, dist = 0;
+    var THRESHOLD = 72;
+    function show(d, refreshing) {
+      var y = Math.min(d, 96) - 64;
+      el.style.transform = 'translate(-50%, ' + y + 'px)';
+      el.style.opacity = d > 8 || refreshing ? '1' : '0';
+      el.classList.toggle('ptr-refreshing', !!refreshing);
+      if (text) {
+        text.textContent = refreshing ? 'Memperbarui…'
+          : d >= THRESHOLD ? 'Lepas untuk memperbarui' : 'Tarik untuk memperbarui';
+      }
+    }
+    function hide() {
+      el.style.transform = 'translate(-50%, -64px)';
+      el.style.opacity = '0';
+      el.classList.remove('ptr-refreshing');
+    }
+    document.addEventListener('touchstart', function (e) {
+      if (state.refreshing || window.scrollY > 0 || e.touches.length !== 1) {
+        startY = null; return;
+      }
+      startY = e.touches[0].clientY; pulling = false; dist = 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (startY === null || state.refreshing) return;
+      dist = e.touches[0].clientY - startY;
+      if (dist > 0 && window.scrollY <= 0) {
+        pulling = true;
+        if (e.cancelable) e.preventDefault();
+        show(dist * 0.55, false);
+      } else if (pulling) {
+        pulling = false; hide();
+      }
+    }, { passive: false });
+    document.addEventListener('touchend', function () {
+      if (startY === null) return;
+      var fire = pulling && dist * 0.55 >= THRESHOLD && !state.refreshing;
+      startY = null; pulling = false; dist = 0;
+      if (!fire) { hide(); return; }
+      show(72, true);
+      refreshMarketCards(true);
+      Promise.resolve(refreshPrices()).catch(function () { /* error tetap masuk */ })
+        .finally(hide);
+    }, { passive: true });
+    document.addEventListener('touchcancel', function () {
+      startY = null; pulling = false; dist = 0; hide();
+    }, { passive: true });
+  })();
   setInterval(function () { refreshPrices(); }, 60000);
 })();

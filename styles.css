@@ -50,7 +50,7 @@
 
 * { box-sizing: border-box; }
 
-html, body { overflow-x: clip; }
+html, body { overflow-x: clip; overscroll-behavior-y: none; }
 
 body {
   margin: 0;
@@ -1136,3 +1136,22 @@ body {
   color: var(--down);
   white-space: nowrap;
 }
+
+/* ---------- Pull-to-refresh ---------- */
+.ptr {
+  position: fixed; top: 0; left: 50%; z-index: 60;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px; border-radius: 999px;
+  background: var(--surface, #17141f); color: var(--text);
+  border: 1px solid rgba(255,255,255,.14);
+  font-size: .85rem; font-weight: 600;
+  transform: translate(-50%, -64px); opacity: 0;
+  pointer-events: none; transition: opacity .15s ease;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.ptr-spinner {
+  width: 16px; height: 16px; border-radius: 50%; flex: 0 0 auto;
+  border: 2px solid rgba(255,255,255,.25); border-top-color: var(--accent, #a855f7);
+}
+.ptr.ptr-refreshing .ptr-spinner { animation: ptr-spin .7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
