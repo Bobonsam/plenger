@@ -1988,7 +1988,7 @@
     }
     var crypto = state.assets.filter(function (a) { return a.kind === 'crypto'; });
     var metals = state.assets.filter(function (a) { return a.kind === 'metal'; });
-    var html = heroHtml() + marketCardsHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
+    var html = marketCardsHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
     if (state.refreshError) {
       html += '<p class="notice-amber" role="alert">' + esc(state.refreshError) + '</p>';
     }
