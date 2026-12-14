@@ -1060,6 +1060,19 @@ body {
 .chat-input-row { display:flex; gap:10px; margin-top:12px; }
 .chat-input-row input { flex:1; padding:13px 14px; border-radius:14px; border:1px solid rgba(208,140,255,.3); background:#0b0616; color:#fff; font-size:16px; }
 
+/* ---------- Toggle mata uang USD/Rupiah (di bawah kartu pasar) ---------- */
+.currency-toggle { margin-top: 18px; }
+.currency-toggle .currency-label {
+  margin: 0 0 10px;
+  color: #b9aede;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 800;
+}
+.currency-toggle .toggle-group { width: 100%; }
+.currency-toggle .toggle-btn { flex: 1; padding: 13px 16px; font-size: 16px; }
+
 /* ---------- Kartu pasar (Market cap / CMC20 / Liquidations / Fear & Greed) ---------- */
 .market-cards {
   display: grid;

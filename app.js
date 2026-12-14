@@ -1367,6 +1367,16 @@
     '</section>';
   }
 
+  function currencyToggleHtml() {
+    return '<section class="currency-toggle" aria-label="Pilihan mata uang harga">' +
+      '<p class="currency-label" id="currency-label">Mata uang</p>' +
+      '<div class="toggle-group" role="group" aria-labelledby="currency-label">' +
+        '<button type="button" class="toggle-btn' + (state.currency === 'usd' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'usd') + '" aria-label="Tampilkan harga dalam USD (dolar)" data-action="toggle-currency" data-value="usd">' + usaFlagHtml('usa-flag-toggle') + '<span>$ USD</span></button>' +
+        '<button type="button" class="toggle-btn' + (state.currency === 'idr' ? ' active' : '') + '" aria-pressed="' + (state.currency === 'idr') + '" aria-label="Tampilkan harga dalam Rupiah (IDR)" data-action="toggle-currency" data-value="idr">' + indonesiaFlagHtml('indonesia-flag-toggle') + '<span>Rp Rupiah</span></button>' +
+      '</div>' +
+    '</section>';
+  }
+
   function heroHtml() {
     var btc = assetById('bitcoin');
     var price = state.loading && !btc ? '…' : (btc ? fmtPrice(btc, state.currency) : '—');
@@ -1988,7 +1998,7 @@
     }
     var crypto = state.assets.filter(function (a) { return a.kind === 'crypto'; });
     var metals = state.assets.filter(function (a) { return a.kind === 'metal'; });
-    var html = marketCardsHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
+    var html = marketCardsHtml() + currencyToggleHtml() + triggeredBannerHtml() + btcPresetCardHtml() + monitorChecklistHtml();
     if (state.refreshError) {
       html += '<p class="notice-amber" role="alert">' + esc(state.refreshError) + '</p>';
     }
